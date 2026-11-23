@@ -2,7 +2,9 @@
 
 Přihlášení účtem **blue** bylo ověřeno 23. 11. 2026. API odpovídá verzí
 **2.0.3**. Heslo je pouze v ignorovaném lokálním `.env`; JWT se drží jen v paměti.
-Skutečné odeslání měření a jeho kontrolní načtení zatím nebylo provedeno.
+Dne 23. 11. 2026 bylo také úspěšně ověřeno odeslání jedné skutečné teploty
+a její zpětné načtení včetně mikrosekund. Ostatní veličiny nebyly odeslány
+a automatické odesílání zůstává vypnuté.
 
 ## Správné adresy a kontrakt
 
@@ -80,9 +82,17 @@ do `API_URL`. Před běžným spuštěním lze ověřit nejvýše jeden skutečn
 .venv/bin/python -m backend.check_customer --send-one
 ```
 
-Tento příkaz odešle jedno připravené měření z lokální fronty a kontrolním GET
-ověří jeho hodnotu a čas na serveru. Nevytváří smyšlená testovací měření.
-Následné běžné `./start.sh` odesílá postupně i zbytek fronty a nová MQTT data.
+Tento příkaz odešle pouze jednu teplotu z první MQTT zprávy ve frontě
+a kontrolním GET ověří hodnotu i přesný čas. Vlhkost ani osvětlení neposílá.
+Původní MQTT zprávu neodstraňuje z fronty a nezapočítává ji jako kompletně
+exportovanou: další veličiny mohou stále čekat. Výsledek se uloží lokálně
+do metadat a provozních událostí. Opakované spuštění může ověřovat stejnou
+teplotu. Příkaz nevytváří smyšlená měření.
+
+Automatický export zůstane vypnutý, pokud měřicí URL předáte jen dočasně
+pro tento jeden příkaz a soubor `.env` ponecháte s prázdným `API_URL`.
+Trvalé nastavení `API_URL` v `.env` a následné `./start.sh` naopak zapne
+odesílání všech čekajících zpráv a nových MQTT dat.
 **Aktivace se vztahuje i na již čekající historická měření.** Neměňte souběžně
 jednu frontu ručním testem a běžícím exportním vláknem.
 
@@ -102,3 +112,11 @@ nesmí zaměňovat za úspěšný export, dokud neprojdou všechny veličiny.
 Testy v `tests/test_aimtec.py` ověřují skutečný kontrakt, oddělení týmových
 zdrojů, obnovu JWT, perzistenci UUID a zachování fronty po částečném selhání.
 Používají lokální mock a neposílají data na zákaznický server.
+
+## Zjištění z reálného ověření
+
+Endpoint `/api/measurements/{sensorUUID}/at` na ověřené verzi serveru
+neudělá URL dekódování časové známky: dvojtečky zakódované jako `%3A` vedou
+k HTTP 400. Kontrolní příkaz proto používá v UTC časové známce legální
+přímo zapsané dvojtečky. Nejde o změnu měřeného času; hodnota i všech šest
+desetinných míst mikrosekund byly při zpětném čtení ověřeny.

@@ -124,7 +124,7 @@ existujícího měření se považuje za duplicitu.
 
 ### Zákaznické API – Aimtec EnviServer v2
 
-Přihlášení účtem Blue je ověřené. Správný prefix URL je `/enviserver`.
+Přihlášení účtem Blue a odeslání jedné skutečné teploty se zpětným načtením jsou ověřené. Správný prefix URL je `/enviserver`.
 `API_FORMAT=aimtec` používá kontrakt `sensorUUID`, `value`, UTC `timestamp`
 a `status`. Jednotlivé zdroje a veličiny mají oddělené senzory pod účtem Blue;
 jejich UUID se uchovávají v databázi. Původní vzorové senzory se nemění.
@@ -133,7 +133,8 @@ JWT se obnovuje po HTTP 401. Export používá trvalou frontu a opakování,
 neblokuje MQTT sběr a odstraňuje původní měření až po odeslání všech veličin.
 Doručení je alespoň jednou; skutečná podpora idempotence závisí na zákazníkovi.
 
-**`API_URL` je zatím prázdné – skutečné odesílání nebylo zapnuto ani ověřeno.**
+**`API_URL` je stále prázdné – automatický export zůstává vypnutý.**
+Ověřena byla pouze jedna teplota; ostatní veličiny a fronta nebyly odeslány.
 Přesný postup a omezení: **[API_SETUP.md](API_SETUP.md)**.
 Režim `API_FORMAT=generic` zachovává původní přemapovatelný JSON adaptér.
 
@@ -242,7 +243,7 @@ odeslání. Na dlouhodobě běžící VM sledujte volné místo a velikost datab
 node --check frontend/app.js  # volitelná kontrola syntaxe, Node není potřeba k běhu
 ```
 
-20 backend testů ověřuje všechny týmy, volitelné položky, chybné typy/JSON,
+22 backend testů ověřuje všechny týmy, volitelné položky, chybné typy/JSON,
 mikrosekundový UTC formát, limity, zastaralá měření, 24h okno, duplicity,
 restart/persistenci, filtry/CSV/autorizaci, MQTT odběry/obnovu připojení,
 potvrzení zprávy až po zápisu a chyby exportu včetně obnovy JWT.
@@ -262,7 +263,7 @@ Neodesílá nic na společný broker ani zákaznické API.
 
 Při vývoji bylo ověřeno skutečné read-only připojení ke společnému brokeru a
 přijetí platného měření týmu White. Zákaznický export je zatím testován mockem,
-nikoli skutečným API; na skutečném API je zatím ověřené přihlášení a čtení. Docker image byl sestaven a otestován v izolovaném demo
+nikoli skutečnými výpadky API; na skutečném API je ověřené přihlášení, odeslání jedné teploty a její kontrolní načtení. Docker image byl sestaven a otestován v izolovaném demo
 režimu včetně neprivilegovaného účtu a zachování databáze při restartu kontejneru.
 
 ## Orientace v kódu a podklady k odevzdání

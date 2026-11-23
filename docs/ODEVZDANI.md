@@ -35,7 +35,7 @@ Před obhajobou samostatně vyzkoušejte drobnou změnu ve své oblasti.
 
 ## Co ještě dokončit mimo implementaci webu
 
-- Kontrakt a přihlášení Aimtec jsou ověřené. Schválit a ověřit skutečné odeslání a načtení měření (viz `API_SETUP.md`).
+- Kontrakt, přihlášení i jeden skutečný teplotní export se zpětným načtením jsou ověřené. Zbývá schválit plný export a otestovat více veličin a reálné výpadky (viz `API_SETUP.md`).
 - Potvrdit alarmové a offline limity s vyučujícími.
 - Nasadit na přidělenou VM, doplnit adresu webu a ověřit restart služby/stroje.
 - Zapojit a předvést vlastní fyzický senzor; firmware nebyl součástí tohoto požadavku.

@@ -1,7 +1,6 @@
-"""Check Aimtec login; optionally export and read back one real queued reading."""
+"""Check Aimtec login; optionally verify one temperature without draining the queue."""
 import argparse
 import json
-import time
 from datetime import datetime, timezone
 from urllib.parse import quote, urljoin
 
@@ -12,11 +11,11 @@ from .store import Store
 
 def main():
     parser = argparse.ArgumentParser(description="Ověření zákaznického Aimtec API bez výpisu hesla nebo JWT")
-    parser.add_argument("--send-one", action="store_true", help="Odešle nejvýše jedno skutečné měření z fronty a ověří jeho uložení")
+    parser.add_argument("--send-one", action="store_true", help="Ověří jednu skutečnou teplotu; ostatní veličiny ani frontu neodesílá")
     args = parser.parse_args()
     load_env()
     config = Config.from_env()
-    if config.demo or config.api_format != "aimtec" or not config.api_auth_url:
+    if config.demo or config.api_format != "aimtec" or not all((config.api_auth_url, config.api_username, config.api_password)):
         parser.error("Je nutné nastavit Aimtec přihlášení v .env; demo není povoleno.")
     if args.send_one and not config.api_url:
         parser.error("Export je vypnutý (API_URL je prázdné). Zapněte jej až po schválení přenosu skutečných měření.")
@@ -31,22 +30,27 @@ def main():
         return
     with store.connect() as db:
         row = db.execute("""SELECT m.* FROM outbox o JOIN measurements m ON m.id=o.measurement_id
-            WHERE o.next_attempt<=? ORDER BY o.next_attempt,m.id LIMIT 1""", (time.time(),)).fetchone()
+            ORDER BY o.next_attempt,m.id LIMIT 1""").fetchone()
     if row is None:
-        print("Ve frontě není žádné měření připravené k odeslání.")
+        print("Ve frontě není žádné měření pro ověření.")
         return
-    before = store.dashboard()["counters"]["exported"]
-    exporter.run_once(limit=1)
-    if store.dashboard()["counters"]["exported"] != before + 1:
-        parser.exit(1, "Export nebyl úspěšný. Měření zůstalo ve frontě; podrobnosti jsou v provozních událostech.\n")
     uuid = exporter.aimtec.sensor_uuid(row["sensor_id"], "temperature")
     stamp = datetime.fromtimestamp(row["measured_at"], timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
-    saved = exporter.request(config.api_url + "/" + uuid + "/at?timestamp=" + quote(stamp, safe=""), expect_json=True)
+    # Only the one selected temperature is authorized by this verification mode.
+    exporter.request(config.api_url, payload={"sensorUUID": uuid, "value": row["temperature"],
+                                            "timestamp": stamp, "status": "OK"})
+    # The live API does not decode escaped colons in query parameters. Colons
+    # are valid URI query characters, and our timestamps always use UTC Z.
+    saved = exporter.request(config.api_url + "/" + uuid + "/at?timestamp=" + quote(stamp, safe=":"), expect_json=True)
     saved_time = datetime.fromisoformat(saved["timestamp"].replace("Z", "+00:00")).timestamp()
-    if saved.get("value") != row["temperature"] or abs(saved_time - row["measured_at"]) > 0.000001:
+    if saved.get("sensorUUID") != uuid or saved.get("value") != row["temperature"] or abs(saved_time - row["measured_at"]) > 0.000001:
         parser.exit(1, "API přijalo měření, ale kontrolní čtení se neshoduje. Zkontrolujte formát času a UUID.\n")
-    print(json.dumps({"export_verified": True, "source": row["sensor_id"], "sensor_uuid": uuid,
-                      "temperature": saved["value"], "timestamp": saved["timestamp"]}, ensure_ascii=False))
+    result = {"export_verified": True, "source": row["sensor_id"], "quantity": "temperature", "sensor_uuid": uuid,
+              "temperature": saved["value"], "timestamp": saved["timestamp"], "queue_unchanged": True}
+    with store.connect() as db:
+        db.execute("INSERT INTO metadata(name,value) VALUES ('last_customer_verification',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (json.dumps(result),))
+        store.event("export", f"Ověřeno odeslání a zpětné načtení jedné teploty ({row['sensor_id']}). Ostatní veličiny a původní fronta zůstaly beze změny.", db=db)
+    print(json.dumps(result, ensure_ascii=False))
 
 
 if __name__ == "__main__":

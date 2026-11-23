@@ -57,9 +57,10 @@ Všechny požadavky **3.3 Webová vizualizace** jsou na kartě Přehled; histori
 je oddělená. Backend obsahuje validaci, trvalé ukládání, obnovení MQTT spojení
 po výpadku a trvalou frontu s opakováním zákaznického exportu.
 
-**Aimtec přihlášení účtem Blue je ověřené** a exportní adaptér odpovídá reálnému
-OpenAPI kontraktu. Odesílání je zatím vypnuté (`API_URL` je prázdné), dokud nebude
-schválen přenos skutečných měření. To neblokuje MQTT sběr a vizualizaci.
+**Aimtec přihlášení účtem Blue i odeslání jedné skutečné teploty jsou ověřené.**
+Exportní adaptér odpovídá reálnému OpenAPI kontraktu. Automatické odesílání
+zůstává vypnuté (`API_URL` je prázdné); zatím byl schválen jen jeden ověřovací
+teplotní záznam. To neblokuje MQTT sběr a vizualizaci.
 Nastavení, mapování senzorů a ověření: [docs/API_SETUP.md](docs/API_SETUP.md).
 Hardware a MicroPython firmware nejsou součástí této webové aplikace.
 

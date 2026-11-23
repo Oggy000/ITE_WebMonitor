@@ -33,6 +33,8 @@ Před obhajobou samostatně vyzkoušejte drobnou změnu ve své oblasti.
    povolena, zatímco chybějící teplota, boolean místo čísla, chybný timestamp
    či teplota mimo fyzikální rozsah se odmítnou a zaznamenají bez pádu sběru.
 
+Podrobná kontrola každého bodu PDF: [KONTROLA_ZADANI.md](KONTROLA_ZADANI.md).
+
 ## Co ještě dokončit mimo implementaci webu
 
 - Automatický export je schválený a lokálně nakonfigurovaný; lokální služba je nyní zastavená pro předání VM. Při aktualizaci VM přenést také skutečný `.env` a ověřit export tam; zbývají řízené testy reálných výpadků (viz `API_SETUP.md`).

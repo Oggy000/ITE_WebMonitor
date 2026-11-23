@@ -111,7 +111,8 @@ toleranci 30 s. Starší validní zprávy jsou uloženy, ale neomladí senzor an
 nepřepíší novější měření. Budoucí zpráva v toleranci se ve statistikách projeví,
 až její čas nastane. Výchozí fyzikální rozsah DS18B20 je −55 až 125 °C.
 
-**Pravidla:** alarm mimo **17,5–26,5 °C** podle zákaznického účtu Blue,
+**Pravidla:** Blue a White **17,5–26,5 °C**, Red **18–27 °C**, Green
+**19–25,5 °C** podle ověřených nastavení zákazníka a školního monitoru,
 offline při stáří měření **větším než 130 s** podle veřejného školního monitoru. Teplota mimo alarmové limity, ale uvnitř fyzikálního
 rozsahu, je platné měření a bude exportována. Hodnoty přesně na limitech alarm
 nespouštějí. Počty za 24 h nezahrnují odmítnuté ani duplicitní zprávy.
@@ -125,13 +126,18 @@ existujícího měření se považuje za duplicitu.
 
 Přihlášení účtem Blue a odeslání jedné skutečné teploty se zpětným načtením jsou ověřené; automatický export všech platných zpráv je připravený v lokálním `.env`. Správný prefix URL je `/enviserver`.
 `API_FORMAT=aimtec` používá kontrakt `sensorUUID`, `value`, UTC `timestamp`
-a `status`. Jednotlivé zdroje a veličiny mají oddělené senzory pod účtem Blue;
-jejich UUID se uchovávají v databázi. Původní vzorové senzory se nemění.
+a `status`. Blue používá původní tři zákaznické senzory; ostatní zdroje mají
+vlastní teplotní cíle pod účtem Blue. Přesné UUID jsou v
+`config/aimtec_sensors.json`. Export nikdy nevytváří ani neupravuje senzory.
+Vlhkost a osvětlení ostatních zdrojů se uchovávají lokálně.
 
 JWT se obnovuje po HTTP 401. Export používá trvalou frontu a opakování,
-neblokuje MQTT sběr a odstraňuje původní měření až po odeslání všech veličin a případného
+neblokuje MQTT sběr a odstraňuje původní měření až po odeslání všech přiřazených veličin a případného
 teplotního alertu. Čerstvá měření (posledních 5 minut) mají přednost před starší
 frontou, která se průběžně doposílá.
+Požadavky jsou omezené na nejvýše čtyři za sekundu; HTTP 429 pozastaví
+celou frontu s trvalou prodlevou. Při přechodu z původních duplicitních cílů
+startovací skript jednorázově vrátí historii Blue do fronty pro správné UUID.
 Doručení je alespoň jednou; skutečná podpora idempotence závisí na zákazníkovi.
 
 **Skutečný lokální `.env` má nastavené `API_URL` a automatický export je zapnutý.**
@@ -163,7 +169,8 @@ v kořeni projektu, odkud se aplikace spouští. `.env` nepatří do repozitář
 | `SENSORS_FILE` | `config/sensors.json`: identifikátory, týmy, názvy a popisy |
 | `FIELD_SENSOR`, `FIELD_VALUE`, `FIELD_TIMESTAMP` | `team_name`, `temperature`, `timestamp` |
 | `TIMESTAMP_FORMAT` | `utc_naive`; také `iso` s pásmem, `unix`, `unix_ms` |
-| `API_FORMAT`, `API_SENSORS_URL`, `API_SENSOR_PREFIX` | Reálný Aimtec adaptér nebo generic; registr a prefix zákaznických senzorů |
+| `API_FORMAT`, `API_SENSORS_URL`, `API_SENSOR_MAP_FILE` | Reálný Aimtec adaptér nebo generic; registr a explicitní přiřazení UUID |
+| `API_MIN_INTERVAL` | `0.25` s mezi HTTP požadavky |
 | `API_ALERTS_URL` | Aimtec POST endpoint pro teplotní alerty; odvozený z API_URL, není-li vyplněn |
 | `API_URL`, `API_TOKEN` | Měřicí POST endpoint a volitelný pevný JWT |
 | `API_AUTH_URL`, `API_USERNAME`, `API_PASSWORD` | Automatické JSON přihlášení |
@@ -248,7 +255,7 @@ odeslání. Na dlouhodobě běžící VM sledujte volné místo a velikost datab
 node --check frontend/app.js  # volitelná kontrola syntaxe, Node není potřeba k běhu
 ```
 
-27 backend testů ověřuje všechny týmy, volitelné položky, chybné typy/JSON,
+30 backend testů ověřuje všechny týmy, volitelné položky, chybné typy/JSON,
 mikrosekundový UTC formát, limity, zastaralá měření, 24h okno, duplicity,
 restart/persistenci, filtry/CSV/autorizaci, MQTT odběry/obnovu připojení,
 potvrzení zprávy až po zápisu a chyby exportu včetně obnovy JWT.
@@ -269,7 +276,7 @@ Neodesílá nic na společný broker ani zákaznické API.
 Při vývoji bylo ověřeno skutečné read-only připojení ke společnému brokeru a
 přijetí platného měření týmu White. Zákaznický export je zatím testován mockem,
 nikoli skutečnými výpadky API; na skutečném API bylo zpětným čtením ověřeno
-přihlášení, všechny přítomné veličiny Blue, Red a White a alert skutečné
+přihlášení, přesné uložení veličin do původních Blue senzorů a alert skutečné
 nadlimitní teploty. Docker image byl sestaven a otestován v izolovaném demo
 režimu včetně neprivilegovaného účtu a zachování databáze při restartu kontejneru.
 

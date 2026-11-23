@@ -58,7 +58,12 @@ export MQTT_CLIENT_ID="ite26-blue-$(hostname -s)"
 if [[ $https == false ]]; then
   "${docker_command[@]}" compose --profile https stop caddy
 fi
-if ! "${docker_command[@]}" compose up --detach --build --wait --wait-timeout 120; then
+"${docker_command[@]}" compose build observatory
+"${docker_command[@]}" compose stop observatory
+# Run under the new image, with the collector stopped so the old mapping cannot
+# consume the requeued rows. The migration is atomic and runs once per mapping.
+"${docker_command[@]}" compose run --rm --no-deps observatory python -m backend.migrate_customer --apply
+if ! "${docker_command[@]}" compose up --detach --wait --wait-timeout 120; then
   "${docker_command[@]}" compose logs --tail 60 observatory
   printf 'Startup failed. Check the logs, available disk/RAM, and whether the chosen port is already occupied.\n' >&2
   exit 1

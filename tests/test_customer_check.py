@@ -21,7 +21,7 @@ class CustomerCheckTest(unittest.TestCase):
                              api_url="https://customer.example/api/measurements",
                              api_auth_url="https://customer.example/api/auth/login",
                              api_sensors_url="https://customer.example/api/sensors",
-                             api_username="blue", api_password="test-only-password")
+                             api_username="blue", api_password="test-only-password", api_min_interval=0)
         self.store = Store(self.config)
         self.stamp = round(time.time() - 1, 6)
         raw = json.loads(message(self.config, "blue", 24.25, self.stamp))

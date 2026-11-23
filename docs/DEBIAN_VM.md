@@ -205,3 +205,18 @@ Nepoužívejte `docker compose down -v`: odstranilo by databázi i certifikáty.
 `/health` a `/api/health` vracejí stejný JSON s HTTP 200, když web a databáze
 odpovídají. Pole `mqtt` zvlášť ukazuje stav brokeru; výpadek MQTT sám o sobě
 neznamená nedostupný backend. Odpověď se neukládá do HTTP cache.
+
+## Aktualizace po opravě přiřazení Aimtec
+
+Přeneste nový archiv a použijte `bash deploy/start-vm.sh --https` (nebo `80`
+pro HTTP). Samotný restart kontejneru nenačte nový kód. Skript nejprve sestaví
+image, potom zastaví kolektor a přes novou verzi provede atomickou jednorázovou
+migraci fronty Blue. Následně spustí aplikaci; existující `.env` na VM zachová.
+Databáze se nemaže. Počet čekajících zpráv se může zvýšit, protože dříve
+exportované Blue záznamy musí být odeslány do původních zákaznických senzorů.
+Při opakovaném spuštění se stejným přiřazením se migrace neopakuje.
+
+Pokud příkaz migrace selže, skript skončí s chybou a kolektor může být zastavený.
+Opravte uvedenou příčinu a spusťte stejný startovací skript znovu.
+Přehled opravy, používaných i nadbytečných cílů: [API_SETUP.md](API_SETUP.md)
+a [KONTROLA_ZADANI.md](KONTROLA_ZADANI.md).

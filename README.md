@@ -34,7 +34,7 @@ ani k zákazníkovi. V běžném režimu se žádná ukázková data nepřidáva
 
 - **Přehled:** každý senzor, poslední platná teplota a přesný čas měření, stav
   aktuální/neaktuální/čeká na data, teplotní upozornění, vlastní průměr za 24 h
-  a počet platných měření za 24 h. Vlhkost a osvětlení, pokud je senzor posílá.
+  a počet platných měření za 24 h i celkem. Vlhkost a osvětlení, pokud je senzor posílá.
 - **Historie:** graf a jednotlivá měření za 1 h, 6 h, 24 h nebo 7 dní, výběr
   senzoru, stránkování a CSV. Odkaz z karty senzoru otevře rovnou jeho historii.
 - **Stav systému:** MQTT připojení, databáze, validace, exportní fronta a
@@ -58,8 +58,10 @@ je oddělená. Backend obsahuje validaci, trvalé ukládání, obnovení MQTT sp
 po výpadku a trvalou frontu s opakováním zákaznického exportu.
 
 **Automatické odesílání do Aimtec je v lokálním `.env` zapnuté.**
-Aplikace posílá skutečné čekající i nově přijaté zprávy, včetně přítomné vlhkosti
-a osvětlení. Simulovaná data se neposílají. Při překročení teplotních limitů odešle i zákaznický alert.
+Aplikace posílá teploty všech týmů. Vlhkost a osvětlení Blue používají původní
+zákaznické senzory; volitelné veličiny ostatních týmů zůstávají v lokální historii.
+Přiřazení UUID je v `config/aimtec_sensors.json`; běžný export žádné senzory
+nezakládá ani neupravuje. Simulovaná data se neposílají. Při překročení teplotních limitů odešle i zákaznický alert.
 Při výpadku zůstávají zprávy ve frontě. Čerstvá měření mají přednost před
 starší historií, která se postupně doposílá.
 Při nasazení na VM přeneste také `.env` přes SSH; hesla na GitHubu nejsou.
@@ -101,6 +103,7 @@ Kontrola zákaznického přihlášení bez odesílání měření:
 - `backend/` – HTTP API, validace, SQLite, MQTT a exportní fronta.
 - `data/observatory.sqlite3` – skutečná data; `data/demo.sqlite3` – samostatné demo.
 - [Technický popis a konfigurace](docs/ARCHITEKTURA.md).
+- [Kontrola požadavků původního PDF a opravy](docs/KONTROLA_ZADANI.md).
 - [Podklady k odevzdání](docs/ODEVZDANI.md).
 - [Nasazení na Debian VM a zapnutí HTTPS](docs/DEBIAN_VM.md).
 

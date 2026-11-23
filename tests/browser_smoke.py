@@ -54,6 +54,9 @@ def main():
                 assert page.locator(".sensor-temperature.warning").count() == 1
                 assert page.locator(".alert-row").count() == 3
                 assert page.locator(".sensor-stats").count() == 4
+                assert page.locator(".sensor-stats > div").count() == 12
+                assert "Platná měření celkem" in page.locator(".sensor-stats").first.inner_text()
+                assert page.locator(".sensor-limit").count() == 4
                 assert page.locator(".sensor-last strong").first.inner_text() != "Zatím žádné"
                 assert not page.locator("#history-view").is_visible()
                 assert not page.locator("#mode-notice").is_visible()

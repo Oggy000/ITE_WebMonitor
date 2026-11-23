@@ -46,7 +46,9 @@ class Config:
     api_format: str = "generic"
     api_sensors_url: str = ""
     api_alerts_url: str = ""
-    api_sensor_prefix: str = "ITE26"
+    api_sensor_map_file: str = "config/aimtec_sensors.json"
+    api_sensor_map: dict = field(default_factory=dict)
+    api_min_interval: float = 0.25
     api_token: str = ""
     api_username: str = ""
     api_password: str = ""
@@ -65,8 +67,8 @@ class Config:
     export_timestamp_format: str = "utc_naive"
     sensors: list = field(default_factory=lambda: [
         {"id": "blue", "name": "Senzor Blue", "team": "blue", "location": "Náš tým"},
-        {"id": "red", "name": "Senzor Red", "team": "red", "location": "Tým Red"},
-        {"id": "green", "name": "Senzor Green", "team": "green", "location": "Tým Green"},
+        {"id": "red", "name": "Senzor Red", "team": "red", "location": "Tým Red", "temperature_min": 18, "temperature_max": 27},
+        {"id": "green", "name": "Senzor Green", "team": "green", "location": "Tým Green", "temperature_min": 19, "temperature_max": 25.5},
         {"id": "white", "name": "Senzor White", "team": "white", "location": "Tým White"},
     ])
 
@@ -74,7 +76,7 @@ class Config:
     def from_env(cls, demo=False):
         config = cls(demo=demo)
         for name in cls.__dataclass_fields__:
-            if name in ("demo", "sensors"):
+            if name in ("demo", "sensors", "api_sensor_map"):
                 continue
             value = os.getenv(name.upper())
             if value is not None:
@@ -88,8 +90,18 @@ class Config:
         sensor_file = os.getenv("SENSORS_FILE", str(ROOT / "config/sensors.json"))
         if Path(sensor_file).exists():
             config.sensors = json.loads(Path(sensor_file).read_text())
+        if config.api_format == "aimtec":
+            mapping_file = Path(config.api_sensor_map_file)
+            if not mapping_file.is_absolute():
+                mapping_file = ROOT / mapping_file
+            config.api_sensor_map = json.loads(mapping_file.read_text())
         config.validate()
         return config
+
+    def temperature_limits(self, source):
+        sensor = next(s for s in self.sensors if s["id"] == source)
+        return (sensor.get("temperature_min", self.temperature_min),
+                sensor.get("temperature_max", self.temperature_max))
 
     def validate(self):
         if not 1 <= self.port <= 65535 or not 1 <= self.mqtt_port <= 65535:
@@ -100,13 +112,13 @@ class Config:
             raise ValueError("Teplotní limity musí být konečná čísla.")
         if self.future_tolerance < 0:
             raise ValueError("Tolerance budoucího času musí být nezáporná.")
+        if not math.isfinite(self.api_min_interval) or not 0 <= self.api_min_interval <= 10:
+            raise ValueError("API_MIN_INTERVAL musí být 0–10 sekund.")
         if self.api_format not in ("generic", "aimtec"):
             raise ValueError("API_FORMAT musí být generic nebo aimtec.")
         if self.api_url and self.api_format == "aimtec":
             if not all((self.api_sensors_url, self.api_auth_url, self.api_username, self.api_password)):
                 raise ValueError("Aimtec export vyžaduje API_SENSORS_URL, API_AUTH_URL, API_USERNAME a API_PASSWORD.")
-            if not self.api_sensor_prefix.strip():
-                raise ValueError("API_SENSOR_PREFIX nesmí být prázdný.")
         if not self.physical_min <= self.temperature_min < self.temperature_max <= self.physical_max:
             raise ValueError("Neplatné teplotní limity.")
         if self.timestamp_format not in ("iso", "utc_naive", "unix", "unix_ms") or self.export_timestamp_format not in ("iso", "utc_naive", "unix", "unix_ms"):
@@ -122,5 +134,22 @@ class Config:
             ids.append(sensor["id"])
         if len(set(ids)) != len(ids):
             raise ValueError("Identifikátory senzorů musí být unikátní.")
+        for source in ids:
+            low, high = self.temperature_limits(source)
+            if not all(type(v) in (int, float) and math.isfinite(v) for v in (low, high)) or not self.physical_min <= low < high <= self.physical_max:
+                raise ValueError("Neplatné teplotní limity senzoru.")
+        if not isinstance(self.api_sensor_map, dict) or not set(self.api_sensor_map).issubset(ids):
+            raise ValueError("Neplatné přiřazení zákaznických senzorů.")
+        uuids = []
+        for quantities in self.api_sensor_map.values():
+            if not isinstance(quantities, dict) or not set(quantities).issubset({"temperature", "humidity", "illumination"}):
+                raise ValueError("Neplatné veličiny zákaznických senzorů.")
+            for uuid in quantities.values():
+                if not isinstance(uuid, str):
+                    raise ValueError("Zákaznické UUID musí být řetězec.")
+                if uuid:
+                    uuids.append(uuid)
+        if len(uuids) != len(set(uuids)):
+            raise ValueError("Každý zdroj a veličina musí mít vlastní zákaznické UUID.")
         if not {"red", "green", "blue"}.issubset({s["team"] for s in self.sensors}):
             raise ValueError("Nastavte alespoň jeden senzor každého týmu red, green, blue.")

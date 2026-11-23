@@ -92,14 +92,16 @@ class Store:
                 total = db.execute("SELECT COUNT(*) FROM measurements WHERE sensor_id=?", (sensor["id"],)).fetchone()[0]
                 value = latest["temperature"] if latest else None
                 age = max(0, now - latest["measured_at"]) if latest else None
-                alert = None if value is None else ("low" if value < self.config.temperature_min else "high" if value > self.config.temperature_max else None)
+                low, high = self.config.temperature_limits(sensor["id"])
+                alert = None if value is None else ("low" if value < low else "high" if value > high else None)
                 sensors.append({**sensor, "temperature": value,
                                 "humidity": latest["humidity"] if latest else None,
                                 "illumination": latest["illumination"] if latest else None,
                                 "last_measured_at": iso_time(latest["measured_at"]) if latest else None,
                                 "last_received_at": iso_time(latest["received_at"]) if latest else None,
                                 "age_seconds": age, "status": "waiting" if latest is None else "offline" if age > self.config.offline_seconds else "online",
-                                "alert": alert, "stats_24h": stats, "total_count": total})
+                                "alert": alert, "limits": {"min": low, "max": high},
+                                "stats_24h": stats, "total_count": total})
             counters = {r["name"]: r["value"] for r in db.execute("SELECT * FROM counters")}
             pending = db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
             last_export = db.execute("SELECT value FROM metadata WHERE name='last_export'").fetchone()
@@ -107,7 +109,8 @@ class Store:
         return {"server_time": iso_time(now), "demo": self.config.demo, "sensors": sensors,
                 "counters": {k: counters.get(k, 0) for k in ("valid", "invalid", "duplicates", "exported", "export_errors")},
                 "export": {"configured": bool(self.config.api_url) and not self.config.demo, "pending": pending,
-                           "last_success": last_export["value"] if last_export else None},
+                           "last_success": last_export["value"] if last_export else None,
+                           "sensor_mapping": self.config.api_sensor_map if self.config.api_format == "aimtec" else {}},
                 "limits": {"min": self.config.temperature_min, "max": self.config.temperature_max,
                            "offline_seconds": self.config.offline_seconds, "refresh_seconds": self.config.refresh_seconds},
                 "events": [{**e, "timestamp": iso_time(e["timestamp"])} for e in events]}

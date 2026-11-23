@@ -11,6 +11,7 @@ from backend.app import create_app
 from backend.config import Config
 from backend.demo import message, seed
 from backend.integrations import Exporter, Runtime
+from backend.migrate_customer import requeue_blue
 from backend.store import Store
 
 
@@ -217,6 +218,35 @@ class PlatformTest(unittest.TestCase):
         self.config.temperature_min = 100
         self.config.temperature_max = 20
         with self.assertRaises(ValueError): self.config.validate()
+
+    def test_canonical_customer_migration_preserves_history_and_requeues_blue_once(self):
+        self.config.api_format = 'aimtec'
+        self.config.api_sensor_map = {'blue': {'temperature': 'canonical-blue'}}
+        self.add('blue')
+        self.add('red')
+        with self.store.connect() as db:
+            db.execute('DELETE FROM outbox')
+            db.execute("INSERT INTO counters VALUES ('exported',2)")
+        self.assertEqual(requeue_blue(self.store), 1)
+        self.assertEqual(self.store.dashboard()['export']['pending'], 0)
+        self.assertEqual(requeue_blue(self.store, apply=True), 1)
+        dash = self.store.dashboard()
+        self.assertEqual(dash['counters']['valid'], 2)
+        self.assertEqual(dash['counters']['exported'], 1)
+        self.assertEqual(dash['export']['pending'], 1)
+        self.assertEqual(requeue_blue(Store(self.config), apply=True), 0)
+        with self.store.connect() as db:
+            self.assertEqual(db.execute('SELECT sensor_id FROM measurements JOIN outbox ON measurements.id=outbox.measurement_id').fetchone()[0], 'blue')
+
+    def test_sensor_limits_and_total_count_are_distinct_from_24h_statistics(self):
+        next(s for s in self.config.sensors if s['id']=='red').update(temperature_min=18, temperature_max=27)
+        self.add('red', 26.75)
+        self.add('red', 20, ago=90000)
+        red = next(s for s in self.store.dashboard(self.now)['sensors'] if s['id']=='red')
+        self.assertIsNone(red['alert'])
+        self.assertEqual(red['limits'], {'min':18, 'max':27})
+        self.assertEqual(red['total_count'], 2)
+        self.assertEqual(red['stats_24h']['count'], 1)
 
     def test_mqtt_subscriptions_reconnect_states_and_topic_validation(self):
         self.config.mqtt_host = "broker.local"

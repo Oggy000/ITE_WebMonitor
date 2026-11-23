@@ -1,6 +1,30 @@
 [
-  {"id": "blue", "name": "Senzor Blue", "team": "blue", "location": "Náš tým"},
-  {"id": "red", "name": "Senzor Red", "team": "red", "location": "Tým Red"},
-  {"id": "green", "name": "Senzor Green", "team": "green", "location": "Tým Green"},
-  {"id": "white", "name": "Senzor White", "team": "white", "location": "Tým White"}
+  {
+    "id": "blue",
+    "name": "Senzor Blue",
+    "team": "blue",
+    "location": "Náš tým"
+  },
+  {
+    "id": "red",
+    "name": "Senzor Red",
+    "team": "red",
+    "location": "Tým Red",
+    "temperature_min": 18,
+    "temperature_max": 27
+  },
+  {
+    "id": "green",
+    "name": "Senzor Green",
+    "team": "green",
+    "location": "Tým Green",
+    "temperature_min": 19,
+    "temperature_max": 25.5
+  },
+  {
+    "id": "white",
+    "name": "Senzor White",
+    "team": "white",
+    "location": "Tým White"
+  }
 ]

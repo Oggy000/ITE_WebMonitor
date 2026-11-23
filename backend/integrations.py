@@ -6,12 +6,13 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from .validation import iso_time
-from .aimtec import AimtecAdapter
+from .aimtec import AimtecAdapter, SensorMappingError
 
 LOG = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ class Exporter:
         self.config = store.config
         self.token = self.config.api_token
         self.team_uuid = None
+        self.last_request_at = 0
         self.aimtec = AimtecAdapter(store, self.request, lambda: self.team_uuid)
 
     def authenticate(self):
@@ -73,6 +75,10 @@ class Exporter:
             if self.token:
                 headers["Authorization"] = "Bearer " + self.token
             try:
+                delay = self.config.api_min_interval - (time.monotonic() - self.last_request_at)
+                if delay > 0:
+                    time.sleep(delay)
+                self.last_request_at = time.monotonic()
                 req = Request(url, data=body, headers=headers, method=method or ("POST" if body is not None else "GET"))
                 with urlopen(req, timeout=10) as response:
                     if not 200 <= response.status < 300:
@@ -91,7 +97,8 @@ class Exporter:
         if self.config.api_format == "aimtec":
             for payload in self.aimtec.payloads(row):
                 self.request(self.config.api_url, payload=payload)
-            if row["temperature"] < self.config.temperature_min or row["temperature"] > self.config.temperature_max:
+            low, high = self.config.temperature_limits(row["sensor_id"])
+            if row["temperature"] < low or row["temperature"] > high:
                 # A valid out-of-range reading must produce both a measurement
                 # and a customer alert. Keep it queued until both succeed.
                 alert = {"sensorUUID": self.aimtec.sensor_uuid(row["sensor_id"], "temperature"),
@@ -104,29 +111,51 @@ class Exporter:
         if self.config.demo or not self.config.api_url:
             return 0
         now = time.time() if now is None else now
+        batch_started = time.monotonic()
         with self.store.connect() as db:
+            retry_after = db.execute("SELECT value FROM metadata WHERE name='api_retry_after'").fetchone()
+            if retry_after and float(retry_after["value"]) > now:
+                return 0
             rows = db.execute("""SELECT m.*,o.attempts FROM outbox o JOIN measurements m
                 ON m.id=o.measurement_id WHERE o.next_attempt<=?
                 ORDER BY CASE WHEN m.measured_at>=? THEN 0 ELSE 1 END,
                     o.next_attempt,m.id LIMIT ?""", (now, now - 300, limit)).fetchall()
+        processed = 0
         for row in rows:
+            processed += 1
             try:
                 self.deliver(row)
             except (HTTPError, URLError, OSError, ValueError, KeyError, TypeError) as exc:
                 # Do not log response bodies, URLs or exception strings containing credentials.
-                message = f"Export selhal (HTTP {exc.code})." if isinstance(exc, HTTPError) else "Export selhal: spojení, autentizace nebo formát odpovědi."
+                message = str(exc) if isinstance(exc, SensorMappingError) else (f"Export selhal (HTTP {exc.code})." if isinstance(exc, HTTPError) else "Export selhal: spojení, autentizace nebo formát odpovědi.")
                 delay = min(300, 2 ** min(row["attempts"] + 1, 9))
+                rate_limited = isinstance(exc, HTTPError) and exc.code == 429
+                if rate_limited:
+                    try:
+                        retry = exc.headers.get("Retry-After", "30")
+                        try:
+                            wait = int(retry)
+                        except ValueError:
+                            wait = parsedate_to_datetime(retry).timestamp() - time.time()
+                        delay = max(delay, max(1, wait))
+                    except (ValueError, TypeError, OverflowError):
+                        delay = max(delay, 30)
+                retry_at = now + (time.monotonic() - batch_started) + delay
                 with self.store.connect() as db:
-                    db.execute("UPDATE outbox SET attempts=attempts+1,next_attempt=?,last_error=? WHERE measurement_id=?", (now + delay, message, row["id"]))
+                    if rate_limited:
+                        db.execute("INSERT INTO metadata VALUES ('api_retry_after',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (str(retry_at),))
+                    db.execute("UPDATE outbox SET attempts=attempts+1,next_attempt=?,last_error=? WHERE measurement_id=?", (retry_at, message, row["id"]))
                     self.store.increment(db, "export_errors")
                     if row["attempts"] == 0 or row["attempts"] % 10 == 0:
                         self.store.event("export", message + f" Další pokus za {delay} s.", "error", db)
+                if rate_limited:
+                    break
             else:
                 with self.store.connect() as db:
                     db.execute("DELETE FROM outbox WHERE measurement_id=?", (row["id"],))
                     self.store.increment(db, "exported")
                     db.execute("INSERT INTO metadata VALUES ('last_export',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (iso_time(time.time()),))
-        return len(rows)
+        return processed
 
 
 class Runtime:

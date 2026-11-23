@@ -23,6 +23,7 @@ const timestamp = (date, options) => new Date(date).toLocaleString('cs-CZ', {tim
 const clock = (date, seconds = true) => timestamp(date, {hour:'2-digit', minute:'2-digit', ...(seconds ? {second:'2-digit'} : {})});
 const day = date => timestamp(date, {day:'numeric', month:'numeric'});
 const fullDate = date => timestamp(date, {day:'numeric', month:'numeric', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit'});
+const limitsOf = sensor => sensor?.limits || state.data.limits;
 const historyURL = sensor => '#history' + (sensor ? '?sensor=' + encodeURIComponent(sensor) : '');
 
 function relative(date) {
@@ -75,7 +76,7 @@ function alertItems() {
       title:sensor.status === 'waiting' ? 'Čeká na první měření' : 'Data nejsou aktuální',
       message:sensor.status === 'waiting' ? 'Od spuštění sběru ještě nepřišla platná hodnota.' : `Poslední platné měření ${relative(sensor.last_measured_at)}. Limit je ${state.data.limits.offline_seconds} s.`});
     if (sensor.alert) items.push({sensor, type:'temperature', title:'Teplota mimo rozsah',
-      message:`${fmt(sensor.temperature, 2)} °C. Nastavený rozsah je ${fmt(state.data.limits.min, 1)} až ${fmt(state.data.limits.max, 1)} °C.${sensor.status === 'offline' ? ' Jde o poslední známou, neaktuální hodnotu.' : ''}`});
+      message:`${fmt(sensor.temperature, 2)} °C. Nastavený rozsah je ${fmt(limitsOf(sensor).min, 1)} až ${fmt(limitsOf(sensor).max, 1)} °C.${sensor.status === 'offline' ? ' Jde o poslední známou, neaktuální hodnotu.' : ''}`});
     return items;
   });
 }
@@ -92,25 +93,26 @@ function renderOverview() {
   ];
   $('#summary').innerHTML = cards.map(c => `<article class="summary-card"><span class="summary-icon">${icon(c.icon)}</span><div><div class="summary-value">${c.value}<span class="value-suffix">${c.suffix}</span></div><div class="summary-label">${c.label}</div></div></article>`).join('');
   $('#sensor-count').textContent = d.sensors.length;
-  $('#monitoring-rules').textContent = `Rozsah ${fmt(d.limits.min, 1)}–${fmt(d.limits.max, 1)} °C · neaktuální po ${d.limits.offline_seconds} s · obnova ${d.limits.refresh_seconds} s`;
+  $('#monitoring-rules').textContent = `Neaktuální po ${d.limits.offline_seconds} s · teplotní limity u každého senzoru · obnova ${d.limits.refresh_seconds} s`;
   renderSensors();
   $('#alert-count').textContent = alerts.length;
-  $('#alerts-content').innerHTML = alerts.length ? alerts.map(a => `<div class="alert-row ${a.type}">${icon(a.type === 'waiting' ? 'clock' : 'alert')}<div><strong>${escape(a.sensor.name)} · ${a.title}</strong><p>${escape(a.message)}</p></div><a href="${historyURL(a.sensor.id)}">Historie →</a></div>`).join('') : `<div class="all-clear">${icon('check')}Všechny senzory mají aktuální data a teploty jsou v nastaveném rozsahu.</div>`;
+  $('#alerts-content').innerHTML = alerts.length ? alerts.map(a => `<div class="alert-row ${a.type}">${icon(a.type === 'waiting' ? 'clock' : 'alert')}<div><strong>${escape(a.sensor.name)} · ${a.title}</strong><p>${escape(a.message)}</p></div><a href="${historyURL(a.sensor.id)}">Historie</a></div>`).join('') : `<div class="all-clear">${icon('check')}Všechny senzory mají aktuální data a teploty jsou v nastaveném rozsahu.</div>`;
 }
 
 function renderSensors() {
   $('#sensor-grid').innerHTML = state.data.sensors.map(s => {
     const team = teamOf(s);
     const status = {online:'Aktuální', offline:'Neaktuální', waiting:'Čeká na data'}[s.status];
+    const limits = limitsOf(s);
     const range = s.temperature == null ? 'Zatím bez platného měření' : s.alert === 'high' ? 'Nad horním teplotním limitem' : s.alert === 'low' ? 'Pod dolním teplotním limitem' : 'V nastaveném rozsahu';
     const extras = [];
     if (s.humidity != null) extras.push(`Vlhkost ${fmt(s.humidity)} %`);
     if (s.illumination != null) extras.push(`Osvětlení ${count(s.illumination)}`);
     return `<article class="sensor-card ${s.team === 'blue' ? 'own' : ''}" data-sensor="${escape(s.id)}" style="--team-color:${team.color};--team-soft:${team.soft}">
       <div class="sensor-top"><span class="sensor-icon">${icon('sensor')}</span><div><div class="sensor-name">${escape(s.name)}</div><div class="sensor-id">ID: ${escape(s.id)}${s.team === 'blue' ? ' · náš tým' : ''}</div></div><span class="sensor-status ${s.status}"><span class="dot"></span>${status}</span></div>
-      <div class="sensor-reading"><div><div class="sensor-temperature ${s.alert ? 'warning' : ''}">${fmt(s.temperature, 2)}<span>°C</span></div><div class="sensor-range ${s.alert ? 'warning' : s.temperature == null ? 'neutral' : ''}">${icon(s.alert ? 'alert' : s.temperature == null ? 'clock' : 'check')}${range}</div></div><div class="sensor-last">Poslední měření<strong>${s.last_measured_at ? escape(fullDate(s.last_measured_at)) : 'Zatím žádné'}</strong><time data-relative="${escape(s.last_measured_at || '')}">${relative(s.last_measured_at)}</time></div></div>
+      <div class="sensor-reading"><div><div class="sensor-temperature ${s.alert ? 'warning' : ''}">${fmt(s.temperature, 2)}<span>°C</span></div><div class="sensor-range ${s.alert ? 'warning' : s.temperature == null ? 'neutral' : ''}">${icon(s.alert ? 'alert' : s.temperature == null ? 'clock' : 'check')}${range}<span class="sensor-limit">${fmt(limits.min, 1)} až ${fmt(limits.max, 1)} °C</span></div></div><div class="sensor-last">Poslední měření<strong>${s.last_measured_at ? escape(fullDate(s.last_measured_at)) : 'Zatím žádné'}</strong><time data-relative="${escape(s.last_measured_at || '')}">${relative(s.last_measured_at)}</time></div></div>
       ${extras.length ? `<div class="sensor-extras">${extras.map(text => `<span>${text}</span>`).join('')}</div>` : ''}
-      <div class="sensor-stats"><div>Průměr za posledních 24 h<strong>${fmt(s.stats_24h.average, 2)} <span>°C</span></strong></div><div>Platná měření za 24 h<strong>${count(s.stats_24h.count)} <span>měření</span></strong></div></div>
+      <div class="sensor-stats"><div>Průměr za 24 h<strong>${fmt(s.stats_24h.average, 2)} <span>°C</span></strong></div><div>Platná měření za 24 h<strong>${count(s.stats_24h.count)} <span>měření</span></strong></div><div>Platná měření celkem<strong>${count(s.total_count)} <span>měření</span></strong></div></div>
       <a class="sensor-history" href="${historyURL(s.id)}" aria-label="Historie senzoru ${escape(s.name)}">Historie senzoru ${icon('chevron')}</a></article>`;
   }).join('');
 }
@@ -121,11 +123,11 @@ function renderSystem() {
   const cards = [
     {icon:'pulse', title:'MQTT sběr dat', value:mqtt, detail:d.demo ? 'Běží pouze ukázková data.' : 'Při výpadku se spojení obnovuje automaticky.', tag:`${d.system.topics.length} témata · perioda měření 60 s`},
     {icon:'server', title:'Uložená měření', value:count(d.counters.valid), detail:`Odmítnuté zprávy: ${count(d.counters.invalid)}. Duplicity: ${count(d.counters.duplicates)}.`, tag:'SQLite · data zůstanou i po restartu'},
-    {icon:'link', title:'Export zákazníkovi', value:d.demo ? 'V ukázce vypnuto' : d.export.configured ? `${count(d.export.pending)} ve frontě` : 'Čeká na nastavení', detail:d.demo ? 'Simulovaná data se neposílají zákazníkovi.' : d.export.configured ? `Odesláno: ${count(d.counters.exported)}. Neúspěšné pokusy: ${count(d.counters.export_errors)}.` : `Vizualizace funguje samostatně. ${count(d.export.pending)} měření čeká na doplnění zákaznického API.`, tag:d.export.last_success ? `Poslední úspěch: ${fullDate(d.export.last_success)}` : 'Fronta se zachová i při výpadku'}
+    {icon:'link', title:'Export zákazníkovi', value:d.demo ? 'V ukázce vypnuto' : d.export.configured ? `${count(d.export.pending)} ve frontě` : 'Čeká na nastavení', detail:d.demo ? 'Simulovaná data se neposílají zákazníkovi.' : d.export.configured ? `Odesláno: ${count(d.counters.exported)}. Neúspěšné pokusy celkem: ${count(d.counters.export_errors)}.` : `Vizualizace funguje samostatně. ${count(d.export.pending)} měření čeká na doplnění zákaznického API.`, tag:d.export.last_success ? `Poslední úspěch: ${fullDate(d.export.last_success)}` : 'Fronta se zachová i při výpadku'}
   ];
   $('#system-grid').innerHTML = cards.map(c => `<article class="panel system-card">${icon(c.icon)}<h2>${c.title}</h2><div class="system-value">${escape(c.value)}</div><p>${escape(c.detail)}</p><span class="subtle-badge">${escape(c.tag)}</span></article>`).join('');
   const rules = [
-    ['Teplotní rozsah', `${fmt(d.limits.min)} až ${fmt(d.limits.max)} °C`],
+    ...d.sensors.map(s => ['Teplotní rozsah · ' + s.name, `${fmt(limitsOf(s).min)} až ${fmt(limitsOf(s).max)} °C`]),
     ['Limit neaktuálních dat', `${d.limits.offline_seconds} s od měření`],
     ['Obnova zobrazení', `Každých ${d.limits.refresh_seconds} sekund`],
     ['MQTT témata', d.system.topics.join(', ')],
@@ -133,7 +135,10 @@ function renderSystem() {
     ['Běh aplikace', `${Math.floor(d.system.uptime_seconds / 3600)} h ${Math.floor(d.system.uptime_seconds / 60) % 60} min`]
   ];
   $('#config-details').innerHTML = rules.map(([title, value]) => `<dl><dt>${title}</dt><dd>${escape(value)}</dd></dl>`).join('');
-  $('.config-note').textContent = `Aktuální limity: ${fmt(d.limits.min, 1)}–${fmt(d.limits.max, 1)} °C a ${d.limits.offline_seconds} s. Veřejný školní monitor stanovuje offline limit 130 s. Teplotní rozsah vychází z nastavení účtu Blue v Aimtec. Změny se provádějí v .env a vyžadují restart.`;
+  const mapping = d.export.sensor_mapping || {};
+  const quantities = {temperature:'Teplota', humidity:'Vlhkost', illumination:'Osvětlení'};
+  $('#customer-mapping').innerHTML = Object.entries(mapping).flatMap(([source, fields]) => Object.entries(fields).map(([q, uuid]) => `<dl><dt>${escape(source)} · ${escape(quantities[q] || q)}</dt><dd>${uuid ? escape(uuid) : 'Chybí přiřazení — export čeká ve frontě'}</dd></dl>`)).join('') || '<p>V tomto režimu není přiřazení Aimtec nastavené.</p>';
+  $('.config-note').textContent = `Offline limit je ${d.limits.offline_seconds} s. Teplotní limity jsou nastavené samostatně pro každý zdroj. Export používá přiřazené zákaznické senzory; během příjmu MQTT žádné nevytváří.`;
   $('#event-count').textContent = d.events.length;
   $('#event-list').innerHTML = d.events.length ? d.events.map(e => `<div class="event-row ${escape(e.level)}">${icon(e.level === 'info' ? 'check' : 'alert')}<div><div class="event-category">${escape(e.category)}</div><div class="event-message">${escape(e.message)}</div></div><time>${day(e.timestamp)} · ${clock(e.timestamp)}</time></div>`).join('') : '<p class="empty-message">Zatím žádné provozní události.</p>';
 }
@@ -168,7 +173,9 @@ function drawChart() {
   const start = end - state.hours * 3600000;
   const visible = state.data.sensors.filter(s=>(!state.sensor || s.id === state.sensor) && !state.hidden.has(s.id));
   const points = state.points.filter(p=>!state.hidden.has(p.sensor_id));
-  const {min:low,max:high} = state.data.limits;
+  const ranges = visible.map(limitsOf);
+  const low = ranges.length ? Math.min(...ranges.map(r=>r.min)) : state.data.limits.min;
+  const high = ranges.length ? Math.max(...ranges.map(r=>r.max)) : state.data.limits.max;
   const values = points.flatMap(p=>[p.minimum,p.maximum]);
   const min = Math.floor((Math.min(low,...values)-2)/5)*5;
   const max = Math.ceil((Math.max(high,...values)+2)/5)*5;
@@ -185,7 +192,7 @@ function drawChart() {
     const label = state.hours>24 ? day(date) : clock(date,false);
     html += `<text x="${left+(width-left-right)*i/6}" y="${height-10}" text-anchor="${i===0?'start':i===6?'end':'middle'}" class="chart-axis-label">${label}</text>`;
   }
-  for(const value of [low,high])html+=`<line x1="${left}" y1="${y(value)}" x2="${width-right}" y2="${y(value)}" class="chart-threshold"/>`;
+  for(const value of [...new Set(ranges.flatMap(r=>[r.min,r.max]))])html+=`<line x1="${left}" y1="${y(value)}" x2="${width-right}" y2="${y(value)}" class="chart-threshold"/>`;
   html+='<g clip-path="url(#plot-clip)">';
   for(const sensor of visible) {
     const series = points.filter(p=>p.sensor_id===sensor.id);
@@ -199,7 +206,7 @@ function drawChart() {
   svg.innerHTML=html;
   $('#chart-empty').hidden=points.length>0;
   $('#chart-empty').textContent=visible.length?'V tomto období nejsou žádná měření.':'Vyberte alespoň jeden senzor v legendě.';
-  $('#chart-limit-label').textContent=`Teplotní rozsah ${fmt(low,1)}–${fmt(high,1)} °C`;
+  $('#chart-limit-label').textContent=ranges.length === 1 ? `Teplotní rozsah ${fmt(low,1)}–${fmt(high,1)} °C` : 'Teplotní limity jednotlivých senzorů';
   svg.onpointermove=(event)=>{
     if(!points.length)return;
     const box=svg.getBoundingClientRect();
@@ -219,7 +226,8 @@ function drawChart() {
 function renderTable(result) {
   $('#measurement-rows').innerHTML = result.rows.length ? result.rows.map(row => {
     const sensor = state.data.sensors.find(s => s.id === row.sensor_id);
-    const alert = row.temperature < state.data.limits.min || row.temperature > state.data.limits.max;
+    const limits = limitsOf(sensor);
+    const alert = row.temperature < limits.min || row.temperature > limits.max;
     return `<tr><td><span class="table-sensor"><span class="dot" style="color:${teamOf(sensor).color}"></span>${escape(sensor?.name || row.sensor_id)}</span></td><td class="table-temp">${fmt(row.temperature, 2)} <small>°C</small></td><td class="table-time">${clock(row.measured_at)}<span>${timestamp(row.measured_at, {day:'numeric',month:'numeric',year:'numeric'})}</span></td><td>${row.humidity == null ? '—' : `${fmt(row.humidity)} %`}</td><td>${row.illumination == null ? '—' : count(row.illumination)}</td><td><span class="table-badge ${alert ? 'warning' : ''}">${icon(alert ? 'alert' : 'check')}${alert ? 'Mimo rozsah' : 'V rozsahu'}</span></td></tr>`;
   }).join('') : '<tr><td colspan="6" class="empty-cell">Ve vybraném období nejsou žádná platná měření.</td></tr>';
   $('#table-pagination').textContent = result.total ? `${count(state.offset + 1)}–${count(state.offset + result.rows.length)} z ${count(result.total)} měření` : '0 měření';

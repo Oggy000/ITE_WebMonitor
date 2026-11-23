@@ -1,16 +1,19 @@
-"""Aimtec EnviServer v2: separate owned sensors for each MQTT source/quantity.
+"""Explicit MQTT source/quantity -> existing Aimtec sensor mapping.
 
-The customer's seeded demo sensors remain untouched. UUID mappings are cached in
-SQLite and rediscovered by name after database restore, avoiding duplicate sensors.
+Exporting never creates, edits, or deletes customer sensors. Registry setup is a
+separate maintenance operation; SQLite caches cannot override mapping.
 """
 from datetime import datetime, timezone
+
+
+class SensorMappingError(ValueError):
+    pass
 
 
 class AimtecAdapter:
     TYPES = {"temperature": "TEMPERATURE", "humidity": "HUMIDITY", "illumination": "ILLUMINATION"}
 
     def __init__(self, store, request, team_uuid):
-        self.store = store
         self.config = store.config
         self.request = request
         self.team_uuid = team_uuid
@@ -18,61 +21,24 @@ class AimtecAdapter:
         self.prepared = {}
 
     def sensor_uuid(self, source, quantity):
-        c = self.config
-        key = f"aimtec:{c.api_sensors_url}:{c.api_username}:{c.api_sensor_prefix}:{source}:{quantity}"
+        key = (source, quantity)
         if key in self.prepared:
             return self.prepared[key]
-        with self.store.connect() as db:
-            saved = db.execute("SELECT value FROM metadata WHERE name=?", (key,)).fetchone()
+        uuid = self.config.api_sensor_map.get(source, {}).get(quantity)
+        if not uuid:
+            raise SensorMappingError(f"Chybí přiřazení {source}/{quantity}; měření zůstává ve frontě.")
         if self.sensors is None:
-            self.sensors = self.request(c.api_sensors_url, expect_json=True)
-            if not isinstance(self.sensors, list) or not all(isinstance(s, dict) for s in self.sensors):
-                self.sensors = None
-                raise ValueError("Aimtec sensor list must be an array")
-        team = self.team_uuid()
-        if not team:
-            raise ValueError("Aimtec login did not identify the owning team")
-        name = f"{c.api_sensor_prefix} / {source} / {quantity}"
-        if quantity == "temperature":
-            limits = {"minValue": c.temperature_min, "maxValue": c.temperature_max}
-        elif quantity == "humidity":
-            limits = {"minValue": 0, "maxValue": 100}
-        else:
-            limits = {"minValue": 0}
-        matches = [s for s in self.sensors if s.get("name") == name and s.get("teamUUID") == team
-                   and s.get("sensorType") == self.TYPES[quantity]]
-        if saved:
-            matches.sort(key=lambda sensor: sensor.get("sensorUUID") != saved["value"])
-        if matches:
-            sensor = matches[0]
-            if any(sensor.get(k) != value for k, value in limits.items()):
-                # Only our own namespaced sensors are eligible; seeded and
-                # other-team sensors are never changed.
-                updated = self.request(c.api_sensors_url + "/" + sensor["sensorUUID"],
-                                       payload=limits, method="PATCH", expect_json=True)
-                if not isinstance(updated, dict) or updated.get("sensorUUID") != sensor.get("sensorUUID"):
-                    raise ValueError("Invalid Aimtec sensor update response")
-                sensor.update(updated)
-        else:
-            body = {"name": name, "sensorType": self.TYPES[quantity], "teamUUID": team,
-                    "location": f"MQTT ite26/{source}; collected by {c.api_username}"}
-            body.update(limits)
-            try:
-                sensor = self.request(c.api_sensors_url, payload=body, expect_json=True)
-                if not isinstance(sensor, dict) or not isinstance(sensor.get("sensorUUID"), str) or not sensor["sensorUUID"]:
-                    raise ValueError("Invalid Aimtec sensor response")
-            except Exception:
-                # The server may have created it before the reply was lost.
-                # Re-list sensors on retry rather than creating a duplicate.
-                self.sensors = None
-                raise
-            self.sensors.append(sensor)
-        uuid = sensor.get("sensorUUID")
-        if not isinstance(uuid, str) or not uuid:
-            raise ValueError("Aimtec sensor response is missing its UUID")
-        with self.store.connect() as db:
-            db.execute("INSERT INTO metadata(name,value) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (key, uuid))
-            self.store.event("export", f"Zákaznický senzor připraven: {name}.", db=db)
+            sensors = self.request(self.config.api_sensors_url, expect_json=True)
+            if not isinstance(sensors, list) or not all(isinstance(s, dict) for s in sensors):
+                raise SensorMappingError("Registr zákaznických senzorů má neplatný formát.")
+            self.sensors = sensors
+        sensor = next((s for s in self.sensors if s.get("sensorUUID") == uuid), None)
+        if not sensor:
+            raise SensorMappingError(f"Přiřazený senzor {source}/{quantity} v zákaznickém registru neexistuje.")
+        if not self.team_uuid() or sensor.get("teamUUID") != self.team_uuid():
+            raise SensorMappingError(f"Přiřazený senzor {source}/{quantity} nepatří přihlášenému účtu.")
+        if sensor.get("sensorType") != self.TYPES[quantity]:
+            raise SensorMappingError(f"Přiřazený senzor {source}/{quantity} má jiný typ veličiny.")
         self.prepared[key] = uuid
         return uuid
 
@@ -81,8 +47,11 @@ class AimtecAdapter:
         return datetime.fromtimestamp(row["measured_at"], timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
     def payloads(self, row):
+        # Validate every target before the first measurement is written.
+        targets = [("temperature", self.sensor_uuid(row["sensor_id"], "temperature"))]
+        for quantity in ("humidity", "illumination"):
+            if row[quantity] is not None and quantity in self.config.api_sensor_map.get(row["sensor_id"], {}):
+                targets.append((quantity, self.sensor_uuid(row["sensor_id"], quantity)))
         stamp = self.timestamp(row)
-        for quantity in self.TYPES:
-            if row[quantity] is not None:
-                yield {"sensorUUID": self.sensor_uuid(row["sensor_id"], quantity),
-                       "value": row[quantity], "timestamp": stamp, "status": "OK"}
+        for quantity, uuid in targets:
+            yield {"sensorUUID": uuid, "value": row[quantity], "timestamp": stamp, "status": "OK"}

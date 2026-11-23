@@ -30,7 +30,7 @@ def main():
         return
     with store.connect() as db:
         row = db.execute("""SELECT m.* FROM outbox o JOIN measurements m ON m.id=o.measurement_id
-            ORDER BY o.next_attempt,m.id LIMIT 1""").fetchone()
+            WHERE m.sensor_id='blue' ORDER BY o.next_attempt,m.id LIMIT 1""").fetchone()
     if row is None:
         print("Ve frontě není žádné měření pro ověření.")
         return

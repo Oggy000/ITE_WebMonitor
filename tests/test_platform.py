@@ -1,4 +1,5 @@
 import json
+import hashlib
 import tempfile
 import time
 import unittest
@@ -227,12 +228,15 @@ class PlatformTest(unittest.TestCase):
         with self.store.connect() as db:
             db.execute('DELETE FROM outbox')
             db.execute("INSERT INTO counters VALUES ('exported',2)")
+            legacy_revision = hashlib.sha256(json.dumps(self.config.api_sensor_map['blue'], sort_keys=True).encode()).hexdigest()
+            db.execute("INSERT INTO metadata VALUES ('canonical_blue_mapping',?)", (legacy_revision,))
         self.assertEqual(requeue_blue(self.store), 1)
         self.assertEqual(self.store.dashboard()['export']['pending'], 0)
-        self.assertEqual(requeue_blue(self.store, apply=True), 1)
+        self.runtime.start()
+        self.assertEqual(requeue_blue(self.store, apply=True), 0)
         dash = self.store.dashboard()
         self.assertEqual(dash['counters']['valid'], 2)
-        self.assertEqual(dash['counters']['exported'], 1)
+        self.assertEqual(dash['counters']['exported'], 0)
         self.assertEqual(dash['export']['pending'], 1)
         self.assertEqual(requeue_blue(Store(self.config), apply=True), 0)
         with self.store.connect() as db:

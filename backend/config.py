@@ -138,8 +138,8 @@ class Config:
             low, high = self.temperature_limits(source)
             if not all(type(v) in (int, float) and math.isfinite(v) for v in (low, high)) or not self.physical_min <= low < high <= self.physical_max:
                 raise ValueError("Neplatné teplotní limity senzoru.")
-        if not isinstance(self.api_sensor_map, dict) or not set(self.api_sensor_map).issubset(ids):
-            raise ValueError("Neplatné přiřazení zákaznických senzorů.")
+        if not isinstance(self.api_sensor_map, dict) or not set(self.api_sensor_map).issubset({"blue"}):
+            raise ValueError("Zákaznické přiřazení smí obsahovat pouze vlastní senzor Blue.")
         uuids = []
         for quantities in self.api_sensor_map.values():
             if not isinstance(quantities, dict) or not set(quantities).issubset({"temperature", "humidity", "illumination"}):

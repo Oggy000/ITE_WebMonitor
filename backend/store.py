@@ -35,6 +35,11 @@ class Store:
                 );
                 CREATE TABLE IF NOT EXISTS metadata (name TEXT PRIMARY KEY, value TEXT);
             """)
+            # Older versions queued all teams. Only remove export jobs; keep
+            # every source measurement for visualization and statistics.
+            removed = db.execute("DELETE FROM outbox WHERE measurement_id IN (SELECT id FROM measurements WHERE sensor_id<>'blue')").rowcount
+            if removed:
+                self.event("export", f"Z exportní fronty vyřazeno {removed} zpráv ostatních týmů. Jejich historie zůstává uložená.", db=db)
 
     @contextmanager
     def connect(self):
@@ -76,7 +81,7 @@ class Store:
                 self.increment(db, "duplicates")
                 return {"status": "duplicate"}
             self.increment(db, "valid")
-            if enqueue and not self.config.demo:
+            if enqueue and not self.config.demo and sensor == "blue":
                 db.execute("INSERT INTO outbox(measurement_id) VALUES (?)", (cursor.lastrowid,))
         return {"status": "accepted", "id": cursor.lastrowid}
 
@@ -109,6 +114,7 @@ class Store:
         return {"server_time": iso_time(now), "demo": self.config.demo, "sensors": sensors,
                 "counters": {k: counters.get(k, 0) for k in ("valid", "invalid", "duplicates", "exported", "export_errors")},
                 "export": {"configured": bool(self.config.api_url) and not self.config.demo, "pending": pending,
+                           "source": "blue",
                            "last_success": last_export["value"] if last_export else None,
                            "sensor_mapping": self.config.api_sensor_map if self.config.api_format == "aimtec" else {}},
                 "limits": {"min": self.config.temperature_min, "max": self.config.temperature_max,

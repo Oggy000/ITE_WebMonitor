@@ -3,7 +3,8 @@
 Pro běžné zobrazení skutečných dat **není nutné zákaznické REST API**. Web si
 data odebírá ze společného MQTT brokeru. **Aktuální skutečný `.env` už má
 zapnutý automatický export do Aimtec.** Při přenosu tohoto souboru bude VM
-odesílat i dříve uloženou frontu a nová platná měření.
+odesílat dříve uloženou frontu a nová platná měření **pouze Blue**.
+Ostatní týmy zůstávají v databázi a vizualizaci.
 Tento postup používá Docker, takže není nutné instalovat správnou verzi Pythonu
 nebo samostatný databázový server na Debian.
 
@@ -220,3 +221,7 @@ Pokud příkaz migrace selže, skript skončí s chybou a kolektor může být z
 Opravte uvedenou příčinu a spusťte stejný startovací skript znovu.
 Přehled opravy, používaných i nadbytečných cílů: [API_SETUP.md](API_SETUP.md)
 a [KONTROLA_ZADANI.md](KONTROLA_ZADANI.md).
+
+Při aktualizaci na export pouze Blue se staré exportní úlohy ostatních týmů
+vyřadí, ale všechna jejich měření zůstanou v databázi a historii. Zákaznické
+počítadlo se po jednorázové migraci počítá znovu pouze pro Blue.

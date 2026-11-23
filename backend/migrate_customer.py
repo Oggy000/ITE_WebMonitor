@@ -18,7 +18,7 @@ def requeue_blue(store, apply=False):
     target = c.api_sensor_map.get('blue', {})
     if not target.get('temperature'):
         raise ValueError('Chybí cílový teplotní senzor Blue; migrace se neprovede.')
-    revision = hashlib.sha256(json.dumps(target, sort_keys=True).encode()).hexdigest()
+    revision = hashlib.sha256(json.dumps({'scope':'blue-only-v1', 'targets':target}, sort_keys=True).encode()).hexdigest()
     with store.connect() as db:
         previous = db.execute("SELECT value FROM metadata WHERE name='canonical_blue_mapping'").fetchone()
         if previous and previous['value'] == revision:
@@ -26,9 +26,9 @@ def requeue_blue(store, apply=False):
         count = db.execute("SELECT COUNT(*) FROM measurements m WHERE sensor_id='blue' AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.measurement_id=m.id)").fetchone()[0]
         if apply:
             db.execute("INSERT OR IGNORE INTO outbox(measurement_id) SELECT id FROM measurements WHERE sensor_id='blue'")
-            # Counts describe fully delivered source messages under the current
-            # mapping, rather than counting the same message twice after repair.
-            db.execute("UPDATE counters SET value=MAX(0,value-?) WHERE name='exported'", (count,))
+            # Every Blue message is queued; old totals included other teams.
+            # Restart the completed-message count for the corrected Blue scope.
+            db.execute("UPDATE counters SET value=0 WHERE name='exported'")
             db.execute("INSERT INTO metadata VALUES ('canonical_blue_mapping',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (revision,))
             if count:
                 store.event('export', f'Oprava přiřazení Blue: {count} uložených měření vráceno do fronty pro původní zákaznické senzory.', db=db)

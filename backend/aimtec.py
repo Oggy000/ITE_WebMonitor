@@ -21,6 +21,8 @@ class AimtecAdapter:
         self.prepared = {}
 
     def sensor_uuid(self, source, quantity):
+        if source != "blue":
+            raise SensorMappingError("Do Aimtec se smí odesílat pouze vlastní senzor Blue.")
         key = (source, quantity)
         if key in self.prepared:
             return self.prepared[key]

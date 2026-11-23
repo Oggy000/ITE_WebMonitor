@@ -24,8 +24,7 @@ class Reply:
 class AimtecTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        mapping = {s: {'temperature': s + '-temperature'} for s in ('blue', 'red', 'green', 'white')}
-        mapping['blue'].update(humidity='blue-humidity', illumination='blue-illumination')
+        mapping = {'blue': {'temperature':'blue-temperature', 'humidity':'blue-humidity', 'illumination':'blue-illumination'}}
         self.config = Config(database=str(Path(self.tmp.name) / 'test.sqlite3'), api_format='aimtec',
                              api_url='https://customer.example/api/measurements',
                              api_sensors_url='https://customer.example/api/sensors',
@@ -73,7 +72,9 @@ class AimtecTest(unittest.TestCase):
     def add(self, source='blue', extra=False, ago=1, value=24.25):
         raw = json.loads(message(self.config, source, value, round(time.time() - ago, 6)))
         if extra: raw.update(humidity=55.5, illumination=120)
-        self.assertEqual(self.store.ingest(json.dumps(raw))['status'], 'accepted')
+        result = self.store.ingest(json.dumps(raw))
+        self.assertEqual(result['status'], 'accepted')
+        return result['id']
 
     def test_existing_blue_sensors_exact_payloads_optional_values_and_jwt_refresh(self):
         self.add(extra=True)
@@ -84,21 +85,52 @@ class AimtecTest(unittest.TestCase):
         self.assertEqual(self.store.dashboard()['export']['pending'], 0)
         self.assertEqual(self.store.dashboard()['counters']['exported'], 1)
 
-    def test_all_sources_have_separate_temperature_targets_without_creating_sensors(self):
+    def test_all_sources_are_stored_but_only_blue_values_are_exported(self):
         for source in ('blue', 'red', 'green', 'white'): self.add(source, extra=True)
+        self.assertEqual(self.store.dashboard()['export']['pending'], 1)
         before = json.dumps(self.sensors)
         with patch('backend.integrations.urlopen', side_effect=self.api): Exporter(self.store).run_once()
-        self.assertEqual(len(self.saved), 6)
+        self.assertEqual(len(self.saved), 3)
         self.assertEqual(json.dumps(self.sensors), before)
-        self.assertEqual({r['sensorUUID'] for r in self.saved.values() if r['sensorUUID'].endswith('temperature')}, {'blue-temperature', 'red-temperature', 'green-temperature', 'white-temperature'})
+        self.assertEqual({r['sensorUUID'] for r in self.saved.values()}, {'blue-temperature','blue-humidity','blue-illumination'})
+        dash = self.store.dashboard()
+        self.assertEqual(dash['counters']['valid'], 4)
+        self.assertEqual(dash['counters']['exported'], 1)
+        self.assertTrue(all(s['total_count'] == 1 for s in dash['sensors']))
+
+    def test_direct_export_of_another_team_cannot_make_any_http_request(self):
+        exporter = Exporter(self.store)
+        for source in ('red','green','white'):
+            row = {'sensor_id':source}
+            with patch('backend.integrations.urlopen') as http:
+                with self.assertRaises(ValueError): exporter.deliver(row)
+                with self.assertRaises(ValueError): exporter.aimtec.sensor_uuid(source,'temperature')
+                http.assert_not_called()
+
+    def test_legacy_foreign_queue_is_never_sent_and_restart_removes_only_jobs(self):
+        ids = {source:self.add(source) for source in ('blue','red','green','white')}
+        with self.store.connect() as db:
+            for source in ('red','green','white'):
+                db.execute('INSERT INTO outbox(measurement_id) VALUES (?)', (ids[source],))
+        with patch('backend.integrations.urlopen', side_effect=self.api): Exporter(self.store).run_once()
+        self.assertEqual({r['sensorUUID'] for r in self.saved.values()}, {'blue-temperature'})
+        self.assertEqual(self.store.dashboard()['counters']['exported'], 1)
+        restored = Store(self.config)
+        self.assertEqual(restored.dashboard()['export']['pending'], 0)
+        self.assertEqual(restored.dashboard()['counters']['valid'], 4)
+        self.assertTrue(all(s['total_count']==1 for s in restored.dashboard()['sensors']))
+
+    def test_configuration_rejects_a_non_blue_customer_mapping(self):
+        self.config.api_sensor_map['red'] = {'temperature':'red-target'}
+        with self.assertRaises(ValueError): self.config.validate()
 
     def test_missing_mapping_keeps_reading_queued_and_does_not_create_a_sensor(self):
-        self.config.api_sensor_map['green']['temperature'] = ''
-        self.add('green')
+        self.config.api_sensor_map['blue']['temperature'] = ''
+        self.add('blue')
         with patch('backend.integrations.urlopen', side_effect=self.api): Exporter(self.store).run_once()
         self.assertEqual(len(self.saved), 0)
         self.assertEqual(self.store.dashboard()['export']['pending'], 1)
-        self.assertTrue(any('Chybí přiřazení green/temperature' in e['message'] for e in self.store.dashboard()['events']))
+        self.assertTrue(any('Chybí přiřazení blue/temperature' in e['message'] for e in self.store.dashboard()['events']))
         self.assertEqual(self.calls, [])
 
     def test_wrong_type_foreign_owner_and_deleted_sensor_never_receive_values(self):
@@ -149,16 +181,18 @@ class AimtecTest(unittest.TestCase):
         self.assertEqual({m['value'] for m in self.saved.values()}, {21,22,23})
 
     def test_out_of_range_produces_measurement_and_alert(self):
-        self.add('white', value=28)
+        self.add('blue', value=28)
         with patch('backend.integrations.urlopen', side_effect=self.api): Exporter(self.store).run_once()
         self.assertEqual(len(self.saved), 1)
         self.assertEqual(len(self.alerts), 1)
         m = next(iter(self.saved.values()))
         self.assertEqual(next(iter(self.alerts.values())), {k:m[k] for k in ('sensorUUID','value','timestamp')})
 
-    def test_source_specific_limits_are_used_for_customer_alerts(self):
+    def test_only_blue_alerts_exported_while_other_alerts_stay_local(self):
         next(s for s in self.config.sensors if s['id'] == 'red').update(temperature_min=18, temperature_max=27)
-        self.add('red', value=26.75)
+        self.add('red', value=31)
+        self.add('white', value=28)
+        self.add('green', value=30)
         self.add('blue', value=26.75)
         with patch('backend.integrations.urlopen', side_effect=self.api): Exporter(self.store).run_once()
         self.assertEqual({a['sensorUUID'] for a in self.alerts.values()}, {'blue-temperature'})

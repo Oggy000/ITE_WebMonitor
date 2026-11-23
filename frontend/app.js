@@ -123,7 +123,7 @@ function renderSystem() {
   const cards = [
     {icon:'pulse', title:'MQTT sběr dat', value:mqtt, detail:d.demo ? 'Běží pouze ukázková data.' : 'Při výpadku se spojení obnovuje automaticky.', tag:`${d.system.topics.length} témata · perioda měření 60 s`},
     {icon:'server', title:'Uložená měření', value:count(d.counters.valid), detail:`Odmítnuté zprávy: ${count(d.counters.invalid)}. Duplicity: ${count(d.counters.duplicates)}.`, tag:'SQLite · data zůstanou i po restartu'},
-    {icon:'link', title:'Export zákazníkovi', value:d.demo ? 'V ukázce vypnuto' : d.export.configured ? `${count(d.export.pending)} ve frontě` : 'Čeká na nastavení', detail:d.demo ? 'Simulovaná data se neposílají zákazníkovi.' : d.export.configured ? `Odesláno: ${count(d.counters.exported)}. Neúspěšné pokusy celkem: ${count(d.counters.export_errors)}.` : `Vizualizace funguje samostatně. ${count(d.export.pending)} měření čeká na doplnění zákaznického API.`, tag:d.export.last_success ? `Poslední úspěch: ${fullDate(d.export.last_success)}` : 'Fronta se zachová i při výpadku'}
+    {icon:'link', title:'Export Blue do Aimtec', value:d.demo ? 'V ukázce vypnuto' : d.export.configured ? `${count(d.export.pending)} ve frontě` : 'Čeká na nastavení', detail:d.demo ? 'Simulovaná data se neposílají zákazníkovi.' : d.export.configured ? `Odesláno zpráv Blue: ${count(d.counters.exported)}. Neúspěšné pokusy celkem: ${count(d.counters.export_errors)}.` : `Vizualizace funguje samostatně. ${count(d.export.pending)} měření čeká na doplnění zákaznického API.`, tag:d.export.last_success ? `Poslední úspěch: ${fullDate(d.export.last_success)}` : 'Fronta se zachová i při výpadku'}
   ];
   $('#system-grid').innerHTML = cards.map(c => `<article class="panel system-card">${icon(c.icon)}<h2>${c.title}</h2><div class="system-value">${escape(c.value)}</div><p>${escape(c.detail)}</p><span class="subtle-badge">${escape(c.tag)}</span></article>`).join('');
   const rules = [
@@ -138,7 +138,7 @@ function renderSystem() {
   const mapping = d.export.sensor_mapping || {};
   const quantities = {temperature:'Teplota', humidity:'Vlhkost', illumination:'Osvětlení'};
   $('#customer-mapping').innerHTML = Object.entries(mapping).flatMap(([source, fields]) => Object.entries(fields).map(([q, uuid]) => `<dl><dt>${escape(source)} · ${escape(quantities[q] || q)}</dt><dd>${uuid ? escape(uuid) : 'Chybí přiřazení — export čeká ve frontě'}</dd></dl>`)).join('') || '<p>V tomto režimu není přiřazení Aimtec nastavené.</p>';
-  $('.config-note').textContent = `Offline limit je ${d.limits.offline_seconds} s. Teplotní limity jsou nastavené samostatně pro každý zdroj. Export používá přiřazené zákaznické senzory; během příjmu MQTT žádné nevytváří.`;
+  $('.config-note').textContent = `Offline limit je ${d.limits.offline_seconds} s. Teplotní limity jsou nastavené samostatně pro každý zdroj. Do Aimtec se exportuje pouze Blue. Export používá původní zákaznické senzory; během příjmu MQTT žádné nevytváří.`;
   $('#event-count').textContent = d.events.length;
   $('#event-list').innerHTML = d.events.length ? d.events.map(e => `<div class="event-row ${escape(e.level)}">${icon(e.level === 'info' ? 'check' : 'alert')}<div><div class="event-category">${escape(e.category)}</div><div class="event-message">${escape(e.message)}</div></div><time>${day(e.timestamp)} · ${clock(e.timestamp)}</time></div>`).join('') : '<p class="empty-message">Zatím žádné provozní události.</p>';
 }

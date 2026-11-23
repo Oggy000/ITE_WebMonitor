@@ -58,8 +58,9 @@ je oddělená. Backend obsahuje validaci, trvalé ukládání, obnovení MQTT sp
 po výpadku a trvalou frontu s opakováním zákaznického exportu.
 
 **Automatické odesílání do Aimtec je v lokálním `.env` zapnuté.**
-Aplikace posílá teploty všech týmů. Vlhkost a osvětlení Blue používají původní
-zákaznické senzory; volitelné veličiny ostatních týmů zůstávají v lokální historii.
+Do Aimtec se posílají **pouze měření vlastního senzoru Blue**: teplota a případná
+vlhkost/osvětlení, do původních tří zákaznických senzorů. Red, Green a testovací
+White se sbírají, ukládají a zobrazují pouze lokálně.
 Přiřazení UUID je v `config/aimtec_sensors.json`; běžný export žádné senzory
 nezakládá ani neupravuje. Simulovaná data se neposílají. Při překročení teplotních limitů odešle i zákaznický alert.
 Při výpadku zůstávají zprávy ve frontě. Čerstvá měření mají přednost před

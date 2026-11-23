@@ -56,8 +56,8 @@ událostí (na webu posledních 30), potlačení duplicit a trvalá exportní fr
 Vlhkost a osvětlení jsou volitelné a zobrazují se v historii, pokud je senzor posílá.
 
 Backend se po ztrátě MQTT spojení automaticky připojuje. Neplatná zpráva nezpůsobí
-pád ani export. Přijaté platné měření a jeho záznam do exportní fronty se zapisují
-v **jedné databázové transakci**. Po restartu zůstávají statistiky i fronta dostupné.
+pád ani export. Platné měření Blue a jeho záznam do exportní fronty se zapisují
+v **jedné databázové transakci**. Ostatní týmy se uchovávají pouze lokálně. Po restartu zůstávají statistiky i fronta dostupné.
 
 ## Architektura
 
@@ -114,7 +114,7 @@ až její čas nastane. Výchozí fyzikální rozsah DS18B20 je −55 až 125 °
 **Pravidla:** Blue a White **17,5–26,5 °C**, Red **18–27 °C**, Green
 **19–25,5 °C** podle ověřených nastavení zákazníka a školního monitoru,
 offline při stáří měření **větším než 130 s** podle veřejného školního monitoru. Teplota mimo alarmové limity, ale uvnitř fyzikálního
-rozsahu, je platné měření a bude exportována. Hodnoty přesně na limitech alarm
+rozsahu, je platné měření; pro Blue se exportuje, ostatní zdroje se uchovají lokálně. Hodnoty přesně na limitech alarm
 nespouštějí. Počty za 24 h nezahrnují odmítnuté ani duplicitní zprávy.
 
 Duplicitní kombinace `(sensor_id, measured_at, temperature)` se ukládá jednou.
@@ -124,12 +124,12 @@ existujícího měření se považuje za duplicitu.
 
 ### Zákaznické API – Aimtec EnviServer v2
 
-Přihlášení účtem Blue a odeslání jedné skutečné teploty se zpětným načtením jsou ověřené; automatický export všech platných zpráv je připravený v lokálním `.env`. Správný prefix URL je `/enviserver`.
+Přihlášení účtem Blue a odeslání jedné skutečné teploty se zpětným načtením jsou ověřené; automatický export platných zpráv Blue je připravený v lokálním `.env`. Správný prefix URL je `/enviserver`.
 `API_FORMAT=aimtec` používá kontrakt `sensorUUID`, `value`, UTC `timestamp`
-a `status`. Blue používá původní tři zákaznické senzory; ostatní zdroje mají
-vlastní teplotní cíle pod účtem Blue. Přesné UUID jsou v
-`config/aimtec_sensors.json`. Export nikdy nevytváří ani neupravuje senzory.
-Vlhkost a osvětlení ostatních zdrojů se uchovávají lokálně.
+a `status`. Podle upřesnění týmu se exportují pouze měření Blue do původních
+tří zákaznických senzorů. Přesné UUID jsou v `config/aimtec_sensors.json`.
+Export nikdy nevytváří ani neupravuje senzory a odmítne jiný zdroj než Blue.
+Všechna data ostatních týmů zůstávají v lokální databázi a na webu.
 
 JWT se obnovuje po HTTP 401. Export používá trvalou frontu a opakování,
 neblokuje MQTT sběr a odstraňuje původní měření až po odeslání všech přiřazených veličin a případného
@@ -255,7 +255,7 @@ odeslání. Na dlouhodobě běžící VM sledujte volné místo a velikost datab
 node --check frontend/app.js  # volitelná kontrola syntaxe, Node není potřeba k běhu
 ```
 
-30 backend testů ověřuje všechny týmy, volitelné položky, chybné typy/JSON,
+33 backend testů ověřuje všechny týmy, volitelné položky, chybné typy/JSON,
 mikrosekundový UTC formát, limity, zastaralá měření, 24h okno, duplicity,
 restart/persistenci, filtry/CSV/autorizaci, MQTT odběry/obnovu připojení,
 potvrzení zprávy až po zápisu a chyby exportu včetně obnovy JWT.

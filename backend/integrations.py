@@ -94,6 +94,8 @@ class Exporter:
                 raise
 
     def deliver(self, row):
+        if row["sensor_id"] != "blue":
+            raise SensorMappingError("Do zákaznického API se smí odesílat pouze vlastní senzor Blue.")
         if self.config.api_format == "aimtec":
             for payload in self.aimtec.payloads(row):
                 self.request(self.config.api_url, payload=payload)
@@ -117,7 +119,7 @@ class Exporter:
             if retry_after and float(retry_after["value"]) > now:
                 return 0
             rows = db.execute("""SELECT m.*,o.attempts FROM outbox o JOIN measurements m
-                ON m.id=o.measurement_id WHERE o.next_attempt<=?
+                ON m.id=o.measurement_id WHERE o.next_attempt<=? AND m.sensor_id='blue'
                 ORDER BY CASE WHEN m.measured_at>=? THEN 0 ELSE 1 END,
                     o.next_attempt,m.id LIMIT ?""", (now, now - 300, limit)).fetchall()
         processed = 0
@@ -175,6 +177,10 @@ class Runtime:
             seed(self.store)
             self.background(lambda: simulate(self.store, self.stop_event), "demo")
             return
+        if self.config.api_format == "aimtec" and self.config.api_sensor_map.get("blue", {}).get("temperature"):
+            # Also cover direct local/systemd startup, before any workers run.
+            from .migrate_customer import requeue_blue
+            requeue_blue(self.store, apply=True)
         self.store.event("system", "Backend spuštěn. Data a exportní fronta obnoveny z databáze.")
         if self.config.mqtt_host:
             self.start_mqtt()

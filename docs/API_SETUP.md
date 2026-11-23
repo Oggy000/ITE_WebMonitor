@@ -1,9 +1,10 @@
 # Aimtec API – připojení týmu Blue
 
 Backend přijímá MQTT všech týmů a ukládá všechny platné přítomné veličiny.
-Povinný export podle bodu 3.2 zadání zahrnuje teploty Blue, Red a Green;
-White je navíc testovací zdroj. Vlhkost a osvětlení Blue se exportují jako bonus.
-Vlhkost a osvětlení ostatních zdrojů zůstávají v lokální historii.
+**Podle upřesnění týmu z 23. 11. 2026 se do Aimtec posílá jen vlastní senzor
+Blue**, včetně jeho případné vlhkosti a osvětlení. Red, Green a testovací White
+zůstávají v lokální historii, statistikách a vizualizaci. Jejich teplotní a offline
+upozornění jsou pouze na našem webu.
 
 ## Přesné přiřazení zákaznických senzorů
 
@@ -17,15 +18,9 @@ Staré UUID cache v SQLite nemohou přepsat toto přiřazení.
 | Blue / teplota | původní R2-T2 Teploměr | `820ed3e9-a3e1-4ba6-9004-14bfbc8d7eb5` |
 | Blue / vlhkost | původní Yodova Rosnička | `f324252e-101c-4402-8b99-1bacdd967f85` |
 | Blue / osvětlení | původní BB-8 Jasoměr | `244704b9-87ac-4dfc-a62d-9496a3d600eb` |
-| Red / teplota | existující ITE26 / red / temperature | `ad6540f5-1dab-4464-8d59-a7118631d240` |
-| Green / teplota | předem připravený ITE26 / green / temperature | `be4142b5-e08b-4621-ba17-de85b7bc7080` |
-| White / teplota | existující ITE26 / white / temperature | `3e0433c4-5182-46b5-b3af-61aeed63b480` |
-
-Účet Blue může zapisovat jen do vlastních senzorů. Teploty dalších zdrojů mají
-proto vlastní teplotní cíl v tomto účtu; jejich hodnoty se nepřepisují na Blue.
-Green je připraven předem i pro případ, že dosud nic nepublikuje. Šest používaných
-cílů znamená čtyři oddělené teploty a dvě bonusové veličiny Blue, nikoli šest
-fyzických zařízení. PDF přesný počet ani UUID zákaznických senzorů nepředepisuje.
+Používají se jen původní tři cíle Blue. Další senzory se nezakládají. Konfigurace
+odmítá přiřazení jiného zdroje, do fronty vstupuje jen Blue a přímé volání
+exportéru pro jiný tým selže před jakýmkoli HTTP požadavkem.
 
 Před zápisem se ověří vlastník a typ všech cílů konkrétní zprávy. Chybějící nebo
 nesprávné přiřazení ponechá zprávu ve frontě a zapíše srozumitelnou událost.
@@ -77,14 +72,15 @@ Nová verze používá výše uvedené explicitní přiřazení. Nepoužívané 
 vypsané v [kontrole zadání](KONTROLA_ZADANI.md).
 
 `deploy/start-vm.sh` sestaví nový image, zastaví kolektor a provede jednorázovou
-atomickou migraci přes `backend.migrate_customer --apply`. Uložená měření Blue
-se vrátí do fronty pro původní tři zákaznické senzory, včetně historie. Časy a
+atomickou migraci přes `backend.migrate_customer --apply`. Staré exportní úlohy Red, Green a White se vyřadí; jejich měření se nemažou.
+Uložená měření Blue se vrátí do fronty pro původní tři zákaznické senzory, včetně historie. Časy a
 hodnoty zůstávají původní, zdrojová databáze se nemaže. Opakované spuštění se
-stejným přiřazením je bez dalšího přidávání. Počítadlo dokončených exportů se
-při vrácení zpráv do fronty upraví, aby jednu zprávu nepočítalo dvakrát.
+stejným přiřazením je bez dalšího přidávání. Počítadlo dokončených exportů začne znovu od nuly pro Blue, protože dřívější
+celkový počet zahrnoval také ostatní týmy. Poté počítá pouze dokončené Blue zprávy.
 
 Na VM použijte celý startovací skript, ne pouze `docker compose restart`.
-Existující `.env` na VM zachovejte. Při úplně novém nasazení jsou potřeba hesla
+Existující `.env` na VM zachovejte. Při přímém lokálním nebo systemd startu provede stejnou idempotentní kontrolu
+Runtime před spuštěním vláken. Při úplně novém nasazení jsou potřeba hesla
 samostatně. Podrobný postup: [DEBIAN_VM.md](DEBIAN_VM.md).
 
 ## Kontroly a výpadky
@@ -99,7 +95,8 @@ Příkaz `--send-one` je volitelné ověření jedné skutečné teploty z front
 zpětným čtením. Původní zprávu neodstraňuje a nepočítá ji jako kompletní export.
 Spouštějte jej pouze při zastaveném kolektoru. Demo nic neexportuje.
 
-Přijatá zpráva a fronta se ukládají atomicky. Z fronty se zpráva odstraní až po
+Platná Blue zpráva a její exportní úloha se ukládají atomicky; ostatní týmy se
+pouze ukládají pro web. Z fronty se zpráva odstraní až po
 úspěchu všech přiřazených veličin a případného alertu. Chyba vede k opakování
 2–300 s. HTTP 429 pozastaví celou frontu podle `Retry-After` místo zkoušení
 každé další zprávy; tato pauza přetrvá restart. Požadavky jsou standardně

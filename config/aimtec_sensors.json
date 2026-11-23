@@ -3,14 +3,5 @@
     "temperature": "820ed3e9-a3e1-4ba6-9004-14bfbc8d7eb5",
     "humidity": "f324252e-101c-4402-8b99-1bacdd967f85",
     "illumination": "244704b9-87ac-4dfc-a62d-9496a3d600eb"
-  },
-  "red": {
-    "temperature": "ad6540f5-1dab-4464-8d59-a7118631d240"
-  },
-  "green": {
-    "temperature": "be4142b5-e08b-4621-ba17-de85b7bc7080"
-  },
-  "white": {
-    "temperature": "3e0433c4-5182-46b5-b3af-61aeed63b480"
   }
 }

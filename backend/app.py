@@ -19,7 +19,7 @@ def create_app(store, runtime):
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-        if request.path.startswith("/api/"):
+        if request.path.startswith("/api/") or request.path == "/health":
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -84,6 +84,7 @@ def create_app(store, runtime):
         result = store.ingest(request.get_data())
         return jsonify(result), (422 if result["status"] == "rejected" else 201 if result["status"] == "accepted" else 200)
 
+    @app.get("/health")
     @app.get("/api/health")
     def health():
         with store.connect() as db:

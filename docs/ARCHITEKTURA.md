@@ -180,7 +180,7 @@ v kořeni projektu, odkud se aplikace spouští. `.env` nepatří do repozitář
 | `GET /api/history?hours=24&sensor=blue` | Agregované body s průměrem, minimem, maximem a počtem |
 | `GET /api/measurements?hours=24&sensor=blue&limit=20&offset=0` | Stránkovaná platná měření |
 | `GET /api/export.csv?hours=24&sensor=blue` | Stream CSV, bez omezení na jednu stránku |
-| `GET /api/health` | Dostupnost webu a databáze; MQTT stav je samostatná položka |
+| `GET /health`, `GET /api/health` | Stejná kontrola dostupnosti webu a databáze; MQTT stav je samostatná položka |
 | `POST /api/ingest` | Volitelný autorizovaný testovací příjem stejného JSON jako v MQTT |
 
 `hours` může být 1, 6, 24 nebo 168. `sensor` je volitelný. `limit` je 1–100.

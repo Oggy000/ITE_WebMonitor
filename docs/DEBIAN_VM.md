@@ -137,7 +137,7 @@ Při ověření 23. 11. 2026 neměl Blue ve školním monitoru vyplněné adresy
 backendu a webu. Po nasazení předejte vyučujícím pro registraci:
 
 - web: `http://aether209.zcu.cz/`
-- health endpoint: `http://aether209.zcu.cz/api/health`
+- health endpoint: `http://aether209.zcu.cz/health` (funguje také `/api/health`)
 
 Před řízenými testy ověřte, že jsou adresy ve školní síti dostupné a zapsané.
 Výchozí offline limit je 130 s; teplotní alarmové limity Blue jsou 17,5–26,5 °C.
@@ -176,7 +176,7 @@ portu; uložená historie a exportní fronta zůstávají ve stejném volume.
 Výsledné adresy:
 
 - web: **https://aether209.zcu.cz/**
-- kontrola backendu: **https://aether209.zcu.cz/api/health**
+- kontrola backendu: **https://aether209.zcu.cz/health** (funguje také `/api/health`)
 
 Caddy používá porty 80/443. Backend poslouchá také na `127.0.0.1:8000` pro
 lokální diagnostiku; Caddy jej oslovuje přímo v Docker síti. Nastavení
@@ -185,7 +185,7 @@ lokální diagnostiku; Caddy jej oslovuje přímo v Docker síti. Nastavení
 Start kontejneru sám o sobě nepotvrzuje úspěšné získání certifikátu. Ověření:
 
 ```bash
-curl -f https://aether209.zcu.cz/api/health
+curl -f https://aether209.zcu.cz/health
 sudo docker compose logs --tail 80 caddy
 ```
 
@@ -201,3 +201,7 @@ bash deploy/start-vm.sh 80
 
 Skript v tomto režimu zastaví pouze Caddy a vrátí veřejný HTTP port aplikaci.
 Nepoužívejte `docker compose down -v`: odstranilo by databázi i certifikáty.
+
+`/health` a `/api/health` vracejí stejný JSON s HTTP 200, když web a databáze
+odpovídají. Pole `mqtt` zvlášť ukazuje stav brokeru; výpadek MQTT sám o sobě
+neznamená nedostupný backend. Odpověď se neukládá do HTTP cache.

@@ -37,6 +37,6 @@ Před obhajobou samostatně vyzkoušejte drobnou změnu ve své oblasti.
 
 - Automatický export je schválený a lokálně nakonfigurovaný; lokální služba je nyní zastavená pro předání VM. Při aktualizaci VM přenést také skutečný `.env` a ověřit export tam; zbývají řízené testy reálných výpadků (viz `API_SETUP.md`).
 - Použít ověřené limity: Blue 17,5–26,5 °C, offline po 130 s. Export alertu skutečné nadlimitní teploty byl ověřen zpětným čtením.
-- Aktualizovat přidělenou VM, předat vyučujícím URL webu a `/api/health` pro registraci v monitoru a ověřit restart služby/stroje.
+- Aktualizovat přidělenou VM, předat vyučujícím URL webu a `/health` (také `/api/health`) pro registraci v monitoru a ověřit restart služby/stroje.
 - Zapojit a předvést vlastní fyzický senzor; firmware nebyl součástí tohoto požadavku.
 - Doplnit skutečná jména, odpovědnosti a Git odkaz.

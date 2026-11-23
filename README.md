@@ -2,6 +2,8 @@
 
 Repozitář: https://github.com/Oggy000/ITE_WebMonitor
 
+**Kompletní popis v jednom souboru: [Jak celý projekt funguje](docs/JAK_TO_FUNGUJE.md).**
+
 Jednoduchá webová vizualizace pro KKY/ITE. **Lokálně stačí jeden příkaz.**
 Python backend odebírá skutečná MQTT data a ukládá je do SQLite. Frontend nemá
 build ani závislosti na Node.js. Pro lokální spuštění není potřeba Docker.

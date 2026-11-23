@@ -102,6 +102,6 @@ Kontrola zákaznického přihlášení bez odesílání měření:
 - `data/observatory.sqlite3` – skutečná data; `data/demo.sqlite3` – samostatné demo.
 - [Technický popis a konfigurace](docs/ARCHITEKTURA.md).
 - [Podklady k odevzdání](docs/ODEVZDANI.md).
-- [Nasazení na Debian VM](docs/DEBIAN_VM.md).
+- [Nasazení na Debian VM a zapnutí HTTPS](docs/DEBIAN_VM.md).
 
 Hesla, `.env`, databáze a virtuální prostředí nepatří do Gitu.

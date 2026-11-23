@@ -200,7 +200,9 @@ docker compose logs -f
 ```
 
 Port 8000 je standardně dostupný jen na localhostu VM; pro veřejný přístup
-nastavte reverse proxy, například `deploy/Caddyfile`, na přidělenou doménu.
+pro HTTPS použijte `bash deploy/start-vm.sh --https`: zapne volitelnou službu
+Caddy s doménou `aether209.zcu.cz`, porty 80/443 a trvalým úložištěm certifikátů.
+Postup včetně podmínek vystavení certifikátu je v [DEBIAN_VM.md](DEBIAN_VM.md).
 Pro přímé zpřístupnění na přiděleném síťovém rozhraní lze nastavit
 `BIND_ADDRESS=0.0.0.0` v `.env` podle podmínek VM.
 Kontejner běží jako neprivilegovaný uživatel a automaticky se restartuje.

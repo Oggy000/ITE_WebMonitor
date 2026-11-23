@@ -17,5 +17,22 @@ services:
       - observatory-data:/app/data
     security_opt:
       - no-new-privileges:true
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    restart: unless-stopped
+    depends_on:
+      - observatory
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    security_opt:
+      - no-new-privileges:true
 volumes:
   observatory-data:
+  caddy-data:
+  caddy-config:

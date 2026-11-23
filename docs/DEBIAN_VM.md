@@ -61,8 +61,8 @@ musí umožnit přístup na zvolený port; při přístupu jen přes školní s�
 
 Pokud má zůstat web dostupný pouze přes již existující reverse proxy, nastavte
 `BIND_ADDRESS=127.0.0.1` a `HTTP_PORT=8000` v `.env` a spusťte
-`sudo docker compose up -d --build`. Příklad HTTPS proxy je v `deploy/Caddyfile`;
-přímé zpřístupnění na portu 80 v tomto postupu používá HTTP.
+`sudo docker compose up -d --build`. Pro automatické HTTPS přes Caddy použijte
+postup níže; přímé zpřístupnění na portu 80 používá HTTP.
 
 ## 3. Ověření skutečných dat
 
@@ -121,8 +121,8 @@ Při prvním zapnutí Aimtec přeneste i aktuální skutečný `.env` z počíta
 rozbalte archiv a spusťte `bash deploy/start-vm.sh 80`. Skript obnoví správné
 nastavení adresy, portu a MQTT client ID pro VM a API údaje zachová.
 Databáze zůstane v existujícím Docker volume. Archiv sám `.env` neobsahuje.
-Při pozdějších aktualizacích pouze kódu stačí přenést archiv a spustit
-`sudo docker compose up -d --build --wait`; konfiguraci není nutné měnit.
+Při pozdějších aktualizacích pouze kódu stačí přenést archiv, rozbalit jej a spustit
+`sudo docker compose up -d --build --wait`; uložený profil HTTPS se načte z `.env`.
 Nenechávejte současně lokální i VM aplikaci odebírat stejné zprávy a exportovat
 je do stejného účtu, pokud zrovna neprovádíte řízený test.
 
@@ -142,3 +142,62 @@ backendu a webu. Po nasazení předejte vyučujícím pro registraci:
 Před řízenými testy ověřte, že jsou adresy ve školní síti dostupné a zapsané.
 Výchozí offline limit je 130 s; teplotní alarmové limity Blue jsou 17,5–26,5 °C.
 Lokální automatické testy nenahrazují skutečnou školní kampaň výpadků.
+
+## HTTPS na aether209.zcu.cz
+
+Projekt obsahuje Caddy jako volitelnou službu ve stejném Compose projektu.
+Získá důvěryhodný certifikát, obnovuje jej a přesměruje HTTP na HTTPS.
+DNS domény musí ukazovat na VM; pro tento postup musí být z internetu dostupné
+TCP porty **80 a 443** a VM musí mít odchozí HTTPS. Pokud přístup blokuje
+univerzitní firewall, je nutné požádat správce o povolení. Skript firewall nemění.
+Oficiální podmínky: https://caddyserver.com/docs/quick-starts/https.
+
+Nejprve přeneste aktuální balíček z počítače, na kterém máte tento projekt:
+
+```bash
+bash deploy/package.sh
+scp .deploy/observatory.tar.gz ondra@aether209.zcu.cz:~/observatory/
+ssh ondra@aether209.zcu.cz
+```
+
+Na VM pak spusťte:
+
+```bash
+cd ~/observatory
+tar -xzf observatory.tar.gz
+bash deploy/start-vm.sh --https
+```
+
+Při této aktualizaci se používá existující `.env` na VM; nepřepisujte jej lokální
+konfigurací. Skript zachová API přihlášení a MQTT client ID znovu nastaví podle
+VM. Přepnutí z HTTP na HTTPS krátce restartuje aplikační kontejner kvůli změně
+portu; uložená historie a exportní fronta zůstávají ve stejném volume.
+
+Výsledné adresy:
+
+- web: **https://aether209.zcu.cz/**
+- kontrola backendu: **https://aether209.zcu.cz/api/health**
+
+Caddy používá porty 80/443. Backend poslouchá také na `127.0.0.1:8000` pro
+lokální diagnostiku; Caddy jej oslovuje přímo v Docker síti. Nastavení
+`COMPOSE_PROFILES=https` se uloží do `.env`, takže platí i pro pozdější běžné
+`docker compose up -d --build`. Certifikáty zůstávají ve volume `caddy-data`.
+Start kontejneru sám o sobě nepotvrzuje úspěšné získání certifikátu. Ověření:
+
+```bash
+curl -f https://aether209.zcu.cz/api/health
+sudo docker compose logs --tail 80 caddy
+```
+
+První vystavení může chvíli trvat. Při chybě hledejte v logu Caddy selhání
+ověření domény, nedostupné porty nebo omezení certifikační autority.
+Při úspěchu předejte vyučujícím nové HTTPS adresy webu a backendu.
+
+Návrat na původní HTTP režim bez odstranění databáze a certifikátů:
+
+```bash
+bash deploy/start-vm.sh 80
+```
+
+Skript v tomto režimu zastaví pouze Caddy a vrátí veřejný HTTP port aplikaci.
+Nepoužívejte `docker compose down -v`: odstranilo by databázi i certifikáty.

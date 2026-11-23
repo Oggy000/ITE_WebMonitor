@@ -1,5 +1,5 @@
-# Replace with the VM's assigned DNS name. Caddy obtains HTTPS automatically.
-observatory.example.cz {
-    encode zstd gzip
-    reverse_proxy 127.0.0.1:8000
+# Docker Compose HTTPS profile; certificates persist in the caddy-data volume.
+aether209.zcu.cz {
+	encode zstd gzip
+	reverse_proxy observatory:8000
 }

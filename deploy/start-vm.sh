@@ -3,9 +3,18 @@
 set -euo pipefail
 project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd -- "$project_dir"
+https=false
+bind_address=0.0.0.0
+compose_profiles=
 http_port=${1:-80}
+if [[ $http_port == --https ]]; then
+  https=true
+  http_port=8000
+  bind_address=127.0.0.1
+  compose_profiles=https
+fi
 if [[ ! $http_port =~ ^[0-9]{1,5}$ ]] || ((10#$http_port < 1 || 10#$http_port > 65535)); then
-  printf 'Usage: bash deploy/start-vm.sh [HTTP_PORT: 1-65535, default 80]\n' >&2
+  printf 'Usage: bash deploy/start-vm.sh [HTTP_PORT: 1-65535, default 80 | --https]\n' >&2
   exit 1
 fi
 http_port=$((10#$http_port))
@@ -35,14 +44,20 @@ set_env() {
   mv -- "$env_temp" .env
 }
 set_env DEMO_MODE false
-set_env BIND_ADDRESS 0.0.0.0
+set_env BIND_ADDRESS "$bind_address"
 set_env HTTP_PORT "$http_port"
+set_env COMPOSE_PROFILES "$compose_profiles"
 set_env MQTT_CLIENT_ID "ite26-blue-$(hostname -s)"
 chmod 600 .env
-export DEMO_MODE=false BIND_ADDRESS=0.0.0.0 HTTP_PORT="$http_port"
+export DEMO_MODE=false BIND_ADDRESS="$bind_address" HTTP_PORT="$http_port"
+export COMPOSE_PROFILES="$compose_profiles"
 export MQTT_CLIENT_ID="ite26-blue-$(hostname -s)"
 # Keep the same project name/directory across updates to retain its named volume.
 "${docker_command[@]}" compose config --quiet
+# Release ports 80/443 before switching an existing HTTPS deployment back to HTTP.
+if [[ $https == false ]]; then
+  "${docker_command[@]}" compose --profile https stop caddy
+fi
 if ! "${docker_command[@]}" compose up --detach --build --wait --wait-timeout 120; then
   "${docker_command[@]}" compose logs --tail 60 observatory
   printf 'Startup failed. Check the logs, available disk/RAM, and whether the chosen port is already occupied.\n' >&2
@@ -60,5 +75,12 @@ print("Aimtec export:", "ENABLED" if d["export"]["configured"] else "DISABLED",
 for s in d["sensors"]:
     print(s["id"], "|", s["status"], "|", s["temperature"], "C |", s["total_count"], "stored readings")
 '
-printf '\nWeb is listening on VM port %s. New sensor readings normally arrive every 60 seconds.\n' "$http_port"
+if [[ $https == true ]]; then
+  printf '\nHTTPS proxy started for https://aether209.zcu.cz/; HTTP redirects to HTTPS.\n'
+  printf 'Certificate issuance requires public DNS and reachable TCP ports 80/443. It can take a moment.\n'
+  printf 'Verify certificate and backend: curl -f https://aether209.zcu.cz/api/health\n'
+  printf 'Certificate diagnostics: sudo docker compose logs --tail 60 caddy\n'
+else
+  printf '\nWeb is listening on VM port %s. New sensor readings normally arrive every 60 seconds.\n' "$http_port"
+fi
 printf 'Inspect diagnostics: sudo docker compose exec -T observatory python -m backend.check_mqtt --seconds 75\n'

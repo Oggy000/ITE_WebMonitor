@@ -1,0 +1,255 @@
+import json
+import tempfile
+import time
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
+
+from backend.app import create_app
+from backend.config import Config
+from backend.demo import message, seed
+from backend.integrations import Exporter, Runtime
+from backend.store import Store
+
+
+class PlatformTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.config = Config(database=str(Path(self.tmp.name) / "test.sqlite3"), ingest_token="test-only-token")
+        self.store = Store(self.config)
+        self.runtime = Runtime(self.store)
+        self.client = create_app(self.store, self.runtime).test_client()
+        self.now = round(time.time(), 6)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def raw(self, sensor="blue", value=23.25, ago=0):
+        return message(self.config, sensor, value, self.now - ago)
+
+    def add(self, sensor="blue", value=23.25, ago=0):
+        return self.store.ingest(self.raw(sensor, value, ago), now=self.now)
+
+    def test_all_teams_and_optional_fields(self):
+        for sensor in ("blue", "green", "red", "white"):
+            self.assertEqual(self.add(sensor)["status"], "accepted")
+        data = json.loads(self.raw(ago=1))
+        data.update(humidity=65.5, illumination=1043)
+        self.assertEqual(self.store.ingest(json.dumps(data), now=self.now)["status"], "accepted")
+        dash = self.store.dashboard(self.now)
+        self.assertEqual(len(dash["sensors"]), 4)
+        self.assertEqual(dash["counters"]["valid"], 5)
+
+    def test_malformed_input_does_not_change_valid_measurements(self):
+        good = json.loads(self.raw())
+        cases = [b'not json', b'[]', b'null', b'\xff', b'{"temperature": NaN}', b'[' * 2000,
+                 json.dumps({**good, "temperature": True}), json.dumps({**good, "temperature": "25"}),
+                 json.dumps({**good, "temperature": 23.456}), json.dumps({**good, "temperature": -56}),
+                 json.dumps({**good, "temperature": 126}), json.dumps({**good, "temperature": float("inf")}),
+                 json.dumps({**good, "team_name": "unknown"}), json.dumps({**good, "team_name": []}),
+                 json.dumps({**good, "timestamp": "2026-11-16T12:00:00"}),
+                 json.dumps({**good, "timestamp": "2026-11-16T12:00:00.000000Z"}),
+                 json.dumps({**good, "timestamp": "2099-01-01T00:00:00.000000"}),
+                 json.dumps({**good, "humidity": 101}), json.dumps({**good, "humidity": -1}),
+                 json.dumps({**good, "humidity": 65.55}), json.dumps({**good, "humidity": None}),
+                 json.dumps({**good, "illumination": 12.5}), json.dumps({**good, "illumination": True}),
+                 json.dumps({**good, "illumination": -1}), 'x' * 16385]
+        for raw in cases:
+            with self.subTest(raw=str(raw)[:100]):
+                self.assertEqual(self.store.ingest(raw, now=self.now)["status"], "rejected")
+        self.assertEqual(self.add()["status"], "accepted")
+        dash = self.store.dashboard(self.now)
+        self.assertEqual(dash["counters"]["valid"], 1)
+        self.assertEqual(dash["counters"]["invalid"], len(cases))
+        self.assertEqual(self.client.get("/api/health").status_code, 200)
+
+    def test_stats_window_latest_and_offline_are_measurement_time_based(self):
+        self.add(value=20, ago=1800)
+        self.add(value=30, ago=60)
+        self.add(value=100, ago=86401)
+        blue = self.store.dashboard(self.now)["sensors"][0]
+        self.assertEqual(blue["temperature"], 30)
+        self.assertEqual(blue["stats_24h"]["count"], 2)
+        self.assertEqual(blue["stats_24h"]["average"], 25)
+        self.assertEqual(blue["total_count"], 3)
+        self.assertEqual(blue["status"], "online")
+        self.assertIsNone(blue["alert"])
+        # Replayed old data is received now but must still be stale.
+        self.add("red", 35, ago=500)
+        red = next(s for s in self.store.dashboard(self.now)["sensors"] if s["id"] == "red")
+        self.assertEqual(red["status"], "offline")
+        self.assertEqual(red["alert"], "high")
+        self.assertEqual(self.store.dashboard(self.now + 500)["sensors"][0]["status"], "offline")
+
+    def test_threshold_boundaries_and_waiting(self):
+        self.add(value=self.config.temperature_min)
+        self.add("red", self.config.temperature_max)
+        self.add("green", self.config.temperature_min - .01)
+        sensors = self.store.dashboard(self.now)["sensors"]
+        self.assertIsNone(sensors[0]["alert"])
+        self.assertIsNone(sensors[1]["alert"])
+        self.assertEqual(sensors[2]["alert"], "low")
+        self.assertEqual(sensors[3]["status"], "waiting")
+        self.assertIsNone(sensors[3]["temperature"])
+
+    def test_deduplication_and_restart_persistence(self):
+        self.add()
+        self.assertEqual(self.add()["status"], "duplicate")
+        restored = Store(self.config)
+        dash = restored.dashboard(self.now)
+        self.assertEqual(dash["counters"]["valid"], 1)
+        self.assertEqual(dash["counters"]["duplicates"], 1)
+        self.assertEqual(dash["export"]["pending"], 1)
+        self.assertEqual(dash["sensors"][0]["temperature"], 23.25)
+
+    def test_api_auth_filters_pagination_csv_and_bad_queries(self):
+        self.assertEqual(self.client.post("/api/ingest", data=self.raw()).status_code, 401)
+        response = self.client.post("/api/ingest", data=self.raw(), headers={"Authorization": "Bearer test-only-token"})
+        self.assertEqual(response.status_code, 201)
+        self.add("red", 25, ago=10)
+        result = self.client.get("/api/measurements?sensor=blue&limit=1").get_json()
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["rows"][0]["sensor_id"], "blue")
+        response = self.client.get("/api/export.csv?sensor=blue&hours=24")
+        self.assertEqual(response.status_code, 200)
+        content = response.data.decode("utf-8-sig")
+        self.assertIn("team_name,temperature_celsius,timestamp_utc", content)
+        self.assertIn("blue,23.25", content)
+        self.assertNotIn("red,", content)
+        for query in ("hours=0", "hours=foo", "sensor=unknown", "offset=-1", "limit=1000"):
+            self.assertEqual(self.client.get("/api/measurements?" + query).status_code, 400)
+        self.assertEqual(self.client.post("/api/ingest", data='x'*17000, headers={"Authorization":"Bearer test-only-token"}).status_code, 413)
+        self.assertEqual(self.client.get("/assets/../../.env").status_code, 404)
+        self.assertEqual(self.client.get("/.env").status_code, 404)
+        self.assertNotIn("PASSWORD", self.client.get("/api/dashboard").text)
+        with self.client.get("/") as page:
+            self.assertIn("Content-Security-Policy", page.headers)
+
+    def test_history_preserves_extremes_and_sensor_filter(self):
+        for index in range(20):
+            self.add(value=20 + index / 100, ago=120 + index)
+        self.add("red", 35, ago=120)
+        points = self.store.history(24, "blue", self.now)
+        self.assertEqual(sum(p["count"] for p in points), 20)
+        self.assertTrue(all(p["sensor_id"] == "blue" for p in points))
+        self.assertAlmostEqual(min(p["minimum"] for p in points), 20)
+        self.assertAlmostEqual(max(p["maximum"] for p in points), 20.19)
+
+    def test_export_failure_retries_after_restart_and_success_clears_queue(self):
+        self.config.api_url = "https://customer.example/measurements"
+        self.add()
+        exporter = Exporter(self.store)
+        with patch.object(exporter, "deliver", side_effect=URLError("offline")):
+            self.assertEqual(exporter.run_once(self.now), 1)
+        self.assertEqual(self.store.dashboard(self.now)["export"]["pending"], 1)
+        self.assertEqual(self.store.dashboard(self.now)["counters"]["export_errors"], 1)
+        restored = Exporter(Store(self.config))
+        with patch.object(restored, "deliver") as deliver:
+            self.assertEqual(restored.run_once(self.now + 1), 0)
+            self.assertEqual(restored.run_once(self.now + 3), 1)
+            deliver.assert_called_once()
+        dash = self.store.dashboard(self.now)
+        self.assertEqual(dash["export"]["pending"], 0)
+        self.assertEqual(dash["counters"]["exported"], 1)
+        self.assertIsNotNone(dash["export"]["last_success"])
+
+    def test_jwt_refresh_and_export_payload(self):
+        self.config.api_url = "https://customer.example/measurements"
+        self.config.api_auth_url = "https://customer.example/login"
+        self.config.api_username = "blue"
+        self.config.api_password = "local-mock-password"
+        self.add()
+        exporter = Exporter(self.store)
+        calls = []
+        class Reply:
+            status = 201
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self, *args): return b'{"token":"test-jwt"}'
+        def mock_api(req, **kwargs):
+            calls.append(req)
+            if len(calls) == 2:
+                raise HTTPError(req.full_url, 401, "expired", {}, None)
+            return Reply()
+        with patch("backend.integrations.urlopen", side_effect=mock_api):
+            exporter.run_once(self.now)
+        self.assertEqual(len(calls), 4)
+        body = json.loads(calls[-1].data)
+        self.assertEqual(body["team_name"], "blue")
+        self.assertEqual(body["temperature"], 23.25)
+        datetime.strptime(body["timestamp"], "%Y-%m-%dT%H:%M:%S.%f")
+        self.assertEqual(calls[-1].get_header("Authorization"), "Bearer test-jwt")
+        self.assertEqual(calls[1].get_header("Idempotency-key"), calls[-1].get_header("Idempotency-key"))
+        self.assertEqual(self.store.dashboard(self.now)["export"]["pending"], 0)
+
+    def test_demo_never_exports(self):
+        self.config.demo = True
+        self.config.api_url = "https://customer.example/measurements"
+        self.add()
+        exporter = Exporter(self.store)
+        with patch.object(exporter, "deliver") as deliver:
+            self.assertEqual(exporter.run_once(self.now), 0)
+            deliver.assert_not_called()
+        self.assertEqual(self.store.dashboard(self.now)["export"]["pending"], 0)
+
+    def test_demo_history_seed_is_complete_persistent_and_not_repeated(self):
+        self.config.demo = True
+        seed(self.store)
+        dash = self.store.dashboard()
+        self.assertEqual(dash["counters"]["valid"], 4 * 288)
+        self.assertEqual(dash["export"]["pending"], 0)
+        restored = Store(self.config)
+        seed(restored)
+        self.assertEqual(restored.dashboard()["counters"]["valid"], 4 * 288)
+        self.assertTrue(all(s["total_count"] == 288 for s in restored.dashboard()["sensors"]))
+
+    def test_invalid_configuration_rejected(self):
+        self.config.validate()
+        self.config.temperature_min = 100
+        self.config.temperature_max = 20
+        with self.assertRaises(ValueError): self.config.validate()
+
+    def test_mqtt_subscriptions_reconnect_states_and_topic_validation(self):
+        self.config.mqtt_host = "broker.local"
+        client = Mock()
+        client.subscribe.return_value = (0, 1)
+        with patch("paho.mqtt.client.Client", return_value=client):
+            self.runtime.start_mqtt()
+        reason = Mock(is_failure=False)
+        client.on_connect(client, None, None, reason, None)
+        self.assertEqual(self.runtime.mqtt_status, "subscribing")
+        topics = client.subscribe.call_args.args[0]
+        self.assertEqual({t[0] for t in topics}, {"ite26/blue", "ite26/green", "ite26/red", "ite26/white"})
+        client.on_subscribe(client, None, 1, [reason], None)
+        self.assertEqual(self.runtime.mqtt_status, "connected")
+        msg = Mock(payload=self.raw().encode(), topic="ite26/red", qos=1, mid=42)
+        client.on_message(client, None, msg)
+        self.assertEqual(self.store.dashboard()["counters"]["invalid"], 1)
+        self.assertEqual(self.store.dashboard()["counters"]["valid"], 0)
+        client.ack.assert_called_once_with(42, 1)
+        msg.topic = "ite26/blue"
+        client.on_message(client, None, msg)
+        self.assertEqual(self.store.dashboard()["counters"]["valid"], 1)
+        client.on_disconnect(client, None, None, reason, None)
+        self.assertEqual(self.runtime.mqtt_status, "disconnected")
+        client.on_connect(client, None, None, reason, None)
+        client.on_subscribe(client, None, 1, [reason], None)
+        self.assertEqual(self.runtime.mqtt_status, "connected")
+
+    def test_mqtt_storage_failure_does_not_ack_uncommitted_measurement(self):
+        self.config.mqtt_host = "broker.local"
+        client = Mock()
+        with patch("paho.mqtt.client.Client", return_value=client):
+            self.runtime.start_mqtt()
+        msg = Mock(payload=self.raw().encode(), topic="ite26/blue", qos=1, mid=42)
+        with patch.object(self.store, "ingest", side_effect=OSError("disk full")), patch.object(self.runtime, "background") as background, self.assertLogs("backend.integrations", level="ERROR"):
+            client.on_message(client, None, msg)
+        client.ack.assert_not_called()
+        client.disconnect.assert_called_once()
+        background.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

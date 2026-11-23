@@ -1,0 +1,5 @@
+# Replace with the VM's assigned DNS name. Caddy obtains HTTPS automatically.
+observatory.example.cz {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8000
+}

@@ -1,0 +1,21 @@
+services:
+  observatory:
+    build: .
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8000
+      DATABASE: /app/data/observatory.sqlite3
+      DEMO_DATABASE: /app/data/demo.sqlite3
+      DEMO_MODE: ${DEMO_MODE:-false}
+      MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-ite26-blue-observatory}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8000}:8000"
+    volumes:
+      - observatory-data:/app/data
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  observatory-data:

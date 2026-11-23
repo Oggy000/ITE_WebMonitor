@@ -1,0 +1,6 @@
+[
+  {"id": "blue", "name": "Senzor Blue", "team": "blue", "location": "Náš tým"},
+  {"id": "red", "name": "Senzor Red", "team": "red", "location": "Tým Red"},
+  {"id": "green", "name": "Senzor Green", "team": "green", "location": "Tým Green"},
+  {"id": "white", "name": "Senzor White", "team": "white", "location": "Tým White"}
+]

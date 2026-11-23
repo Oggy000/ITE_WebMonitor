@@ -1,0 +1,24 @@
+[Unit]
+Description=IoT Observatory - team Blue
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=observatory
+Group=observatory
+WorkingDirectory=/opt/observatory
+EnvironmentFile=/opt/observatory/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/observatory/.venv/bin/python -m backend
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/observatory/data
+
+[Install]
+WantedBy=multi-user.target

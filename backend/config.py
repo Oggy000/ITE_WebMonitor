@@ -27,9 +27,9 @@ class Config:
     database: str = "data/observatory.sqlite3"
     host: str = "127.0.0.1"
     port: int = 8000
-    offline_seconds: int = 180
-    temperature_min: float = 18
-    temperature_max: float = 30
+    offline_seconds: int = 130
+    temperature_min: float = 17.5
+    temperature_max: float = 26.5
     physical_min: float = -55
     physical_max: float = 125
     future_tolerance: int = 30
@@ -45,6 +45,7 @@ class Config:
     api_url: str = ""
     api_format: str = "generic"
     api_sensors_url: str = ""
+    api_alerts_url: str = ""
     api_sensor_prefix: str = "ITE26"
     api_token: str = ""
     api_username: str = ""

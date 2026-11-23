@@ -1,7 +1,9 @@
 # Nasazení na ondra@aether209.zcu.cz
 
 Pro běžné zobrazení skutečných dat **není nutné zákaznické REST API**. Web si
-data odebírá ze společného MQTT brokeru. Zákaznický export může zůstat vypnutý.
+data odebírá ze společného MQTT brokeru. **Aktuální skutečný `.env` už má
+zapnutý automatický export do Aimtec.** Při přenosu tohoto souboru bude VM
+odesílat i dříve uloženou frontu a nová platná měření.
 Tento postup používá Docker, takže není nutné instalovat správnou verzi Pythonu
 nebo samostatný databázový server na Debian.
 
@@ -21,7 +23,8 @@ ssh ondra@aether209.zcu.cz
 
 Archiv obsahuje pouze aplikaci a podklady k nasazení; neobsahuje hesla,
 databáze, `.venv` ani lokální konfigurační adresáře. `.env` se přenáší zvlášť
-přes SSH a obsahuje již vyplněné přihlášení ke společnému brokeru.
+přes SSH a obsahuje již vyplněné přihlášení k brokeru i Aimtec a aktivní
+`API_URL`. **Pouhý Git pull nepřenese hesla ani nezapne export.**
 
 ## 2. Na Debian VM nainstalujte a spusťte
 
@@ -70,7 +73,13 @@ sudo docker compose exec -T observatory python -m backend.check_mqtt --seconds 7
 ```
 
 Při použití portu 8000 upravte URL na `http://127.0.0.1:8000/api/dashboard`.
-V odpovědi dashboardu musí být `demo: false` a `system.mqtt: connected`.
+V odpovědi dashboardu musí být `demo: false`, `system.mqtt: connected`
+a `export.configured: true`. Při úspěšném exportu roste `counters.exported`
+a aktualizuje se `export.last_success`; fronta je v `export.pending`.
+Na webu je vše dostupné v záložce **Stav systému**.
+Při prvním zapnutí se posílá i starší fronta z VM; podle její velikosti může
+zpracování trvat delší dobu, zatímco sběr nových zpráv pokračuje. Čerstvá
+měření mají při exportu přednost, takže nečekají za celou historickou frontou.
 Diagnostika pouze odebírá zprávy do dočasné databáze, nic nepublikuje ani
 neexportuje a používá jiné MQTT client ID, takže neodpojí hlavní aplikaci.
 Vypíše počty a teploty jednotlivých týmů i důvody případného odmítnutí zpráv.
@@ -107,6 +116,29 @@ sudo docker compose restart
 
 Compose má `restart: unless-stopped` a Docker služba je povolena po startu VM.
 Databáze je v pojmenovaném volume. **`docker compose down -v` smaže data.**
-Při aktualizaci vytvořte a přeneste nový archiv do stejného adresáře, rozbalte ho
-a spusťte `sudo docker compose up -d --build --wait`. `.env` nepřepisujte kopií
-z počítače, pokud už obsahuje nastavení pro VM. Archiv sám `.env` neobsahuje.
+Při aktualizaci vytvořte a přeneste nový archiv do stejného adresáře.
+Při prvním zapnutí Aimtec přeneste i aktuální skutečný `.env` z počítače,
+rozbalte archiv a spusťte `bash deploy/start-vm.sh 80`. Skript obnoví správné
+nastavení adresy, portu a MQTT client ID pro VM a API údaje zachová.
+Databáze zůstane v existujícím Docker volume. Archiv sám `.env` neobsahuje.
+Při pozdějších aktualizacích pouze kódu stačí přenést archiv a spustit
+`sudo docker compose up -d --build --wait`; konfiguraci není nutné měnit.
+Nenechávejte současně lokální i VM aplikaci odebírat stejné zprávy a exportovat
+je do stejného účtu, pokud zrovna neprovádíte řízený test.
+
+## Školní monitor a testování
+
+Monitor http://147.228.124.47/#prehled hodnotí export za posledních 24 hodin
+a nejnovější zprávy započítává se zpožděním. Po zapnutí sledujte v aplikaci
+`export.configured`, `counters.exported`, `export.pending` a `export.last_success`.
+Nízké procento monitoru samo o sobě neurčuje příčinu problému.
+
+Při ověření 23. 11. 2026 neměl Blue ve školním monitoru vyplněné adresy
+backendu a webu. Po nasazení předejte vyučujícím pro registraci:
+
+- web: `http://aether209.zcu.cz/`
+- health endpoint: `http://aether209.zcu.cz/api/health`
+
+Před řízenými testy ověřte, že jsou adresy ve školní síti dostupné a zapsané.
+Výchozí offline limit je 130 s; teplotní alarmové limity Blue jsou 17,5–26,5 °C.
+Lokální automatické testy nenahrazují skutečnou školní kampaň výpadků.

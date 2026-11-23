@@ -67,12 +67,12 @@ class PlatformTest(unittest.TestCase):
 
     def test_stats_window_latest_and_offline_are_measurement_time_based(self):
         self.add(value=20, ago=1800)
-        self.add(value=30, ago=60)
+        self.add(value=26, ago=60)
         self.add(value=100, ago=86401)
         blue = self.store.dashboard(self.now)["sensors"][0]
-        self.assertEqual(blue["temperature"], 30)
+        self.assertEqual(blue["temperature"], 26)
         self.assertEqual(blue["stats_24h"]["count"], 2)
-        self.assertEqual(blue["stats_24h"]["average"], 25)
+        self.assertEqual(blue["stats_24h"]["average"], 23)
         self.assertEqual(blue["total_count"], 3)
         self.assertEqual(blue["status"], "online")
         self.assertIsNone(blue["alert"])
@@ -93,6 +93,13 @@ class PlatformTest(unittest.TestCase):
         self.assertEqual(sensors[2]["alert"], "low")
         self.assertEqual(sensors[3]["status"], "waiting")
         self.assertIsNone(sensors[3]["temperature"])
+
+    def test_public_monitor_offline_boundary_is_130_seconds(self):
+        self.assertEqual(self.config.offline_seconds, 130)
+        now = 1700000000.0
+        self.store.ingest(message(self.config, "blue", 23.25, now - 130), now=now)
+        self.assertEqual(self.store.dashboard(now)["sensors"][0]["status"], "online")
+        self.assertEqual(self.store.dashboard(now + .001)["sensors"][0]["status"], "offline")
 
     def test_deduplication_and_restart_persistence(self):
         self.add()

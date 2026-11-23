@@ -111,9 +111,8 @@ toleranci 30 s. Starší validní zprávy jsou uloženy, ale neomladí senzor an
 nepřepíší novější měření. Budoucí zpráva v toleranci se ve statistikách projeví,
 až její čas nastane. Výchozí fyzikální rozsah DS18B20 je −55 až 125 °C.
 
-**Prozatímní pravidla:** alarm mimo **18–30 °C**, offline při stáří měření
-**větším než 180 s**. Tyto limity nebyly v poskytnuté specifikaci uvedeny a je nutné
-je potvrdit s vyučujícími. Teplota mimo alarmové limity, ale uvnitř fyzikálního
+**Pravidla:** alarm mimo **17,5–26,5 °C** podle zákaznického účtu Blue,
+offline při stáří měření **větším než 130 s** podle veřejného školního monitoru. Teplota mimo alarmové limity, ale uvnitř fyzikálního
 rozsahu, je platné měření a bude exportována. Hodnoty přesně na limitech alarm
 nespouštějí. Počty za 24 h nezahrnují odmítnuté ani duplicitní zprávy.
 
@@ -124,17 +123,20 @@ existujícího měření se považuje za duplicitu.
 
 ### Zákaznické API – Aimtec EnviServer v2
 
-Přihlášení účtem Blue a odeslání jedné skutečné teploty se zpětným načtením jsou ověřené. Správný prefix URL je `/enviserver`.
+Přihlášení účtem Blue a odeslání jedné skutečné teploty se zpětným načtením jsou ověřené; automatický export všech platných zpráv je připravený v lokálním `.env`. Správný prefix URL je `/enviserver`.
 `API_FORMAT=aimtec` používá kontrakt `sensorUUID`, `value`, UTC `timestamp`
 a `status`. Jednotlivé zdroje a veličiny mají oddělené senzory pod účtem Blue;
 jejich UUID se uchovávají v databázi. Původní vzorové senzory se nemění.
 
 JWT se obnovuje po HTTP 401. Export používá trvalou frontu a opakování,
-neblokuje MQTT sběr a odstraňuje původní měření až po odeslání všech veličin.
+neblokuje MQTT sběr a odstraňuje původní měření až po odeslání všech veličin a případného
+teplotního alertu. Čerstvá měření (posledních 5 minut) mají přednost před starší
+frontou, která se průběžně doposílá.
 Doručení je alespoň jednou; skutečná podpora idempotence závisí na zákazníkovi.
 
-**`API_URL` je stále prázdné – automatický export zůstává vypnutý.**
-Ověřena byla pouze jedna teplota; ostatní veličiny a fronta nebyly odeslány.
+**Skutečný lokální `.env` má nastavené `API_URL` a automatický export je zapnutý.**
+Na VM je třeba přenést konfiguraci odděleně od zdrojového kódu. `.env.example`
+je bezpečná šablona bez hesel s prázdným `API_URL`.
 Přesný postup a omezení: **[API_SETUP.md](API_SETUP.md)**.
 Režim `API_FORMAT=generic` zachovává původní přemapovatelný JSON adaptér.
 
@@ -154,14 +156,15 @@ v kořeni projektu, odkud se aplikace spouští. `.env` nepatří do repozitář
 | `MQTT_CLIENT_ID` | Unikátní stabilní ID pro persistentní session |
 | `MQTT_TOPICS` | Seznam témat oddělených čárkou |
 | `MQTT_TLS`, `MQTT_CA` | TLS a volitelný CA soubor; dodaný broker používá TCP 1883 |
-| `OFFLINE_SECONDS` | `180`, prozatímní limit |
-| `TEMPERATURE_MIN`, `TEMPERATURE_MAX` | `18`, `30`, prozatímní alarmové limity |
+| `OFFLINE_SECONDS` | `130`, školní specifikace |
+| `TEMPERATURE_MIN`, `TEMPERATURE_MAX` | `17.5`, `26.5`, limity Blue |
 | `PHYSICAL_MIN`, `PHYSICAL_MAX` | `-55`, `125` |
 | `FUTURE_TOLERANCE`, `REFRESH_SECONDS` | `30`, `5` sekund |
 | `SENSORS_FILE` | `config/sensors.json`: identifikátory, týmy, názvy a popisy |
 | `FIELD_SENSOR`, `FIELD_VALUE`, `FIELD_TIMESTAMP` | `team_name`, `temperature`, `timestamp` |
 | `TIMESTAMP_FORMAT` | `utc_naive`; také `iso` s pásmem, `unix`, `unix_ms` |
 | `API_FORMAT`, `API_SENSORS_URL`, `API_SENSOR_PREFIX` | Reálný Aimtec adaptér nebo generic; registr a prefix zákaznických senzorů |
+| `API_ALERTS_URL` | Aimtec POST endpoint pro teplotní alerty; odvozený z API_URL, není-li vyplněn |
 | `API_URL`, `API_TOKEN` | Měřicí POST endpoint a volitelný pevný JWT |
 | `API_AUTH_URL`, `API_USERNAME`, `API_PASSWORD` | Automatické JSON přihlášení |
 | `API_AUTH_USER_FIELD`, `API_AUTH_PASSWORD_FIELD`, `API_AUTH_TOKEN_FIELD` | Klíče přihlašovacího požadavku a odpovědi |
@@ -219,9 +222,9 @@ sudo systemctl enable --now observatory
 sudo journalctl -u observatory -f
 ```
 
-Přihlašovací údaje a přístup k přidělené VM nebyly dodány, nasazení na ni tedy
-není provedeno. Backend je připraven na automatický start přes Compose/systemd.
-Skutečné odesílání zákaznickému API zůstává vypnuté do schválení a ověření přenosu.
+Na VM běží starší verze; přenos a spuštění aktuální verze provádí tým podle
+[DEBIAN_VM.md](DEBIAN_VM.md). Backend je připraven na automatický start přes Compose/systemd.
+Automatický zákaznický export vyžaduje aktuální skutečný `.env` s API_URL a přihlašovacími údaji; samotné zdrojové kódy jej na VM nezapnou.
 
 ### Zálohování
 
@@ -243,7 +246,7 @@ odeslání. Na dlouhodobě běžící VM sledujte volné místo a velikost datab
 node --check frontend/app.js  # volitelná kontrola syntaxe, Node není potřeba k běhu
 ```
 
-22 backend testů ověřuje všechny týmy, volitelné položky, chybné typy/JSON,
+27 backend testů ověřuje všechny týmy, volitelné položky, chybné typy/JSON,
 mikrosekundový UTC formát, limity, zastaralá měření, 24h okno, duplicity,
 restart/persistenci, filtry/CSV/autorizaci, MQTT odběry/obnovu připojení,
 potvrzení zprávy až po zápisu a chyby exportu včetně obnovy JWT.
@@ -263,7 +266,9 @@ Neodesílá nic na společný broker ani zákaznické API.
 
 Při vývoji bylo ověřeno skutečné read-only připojení ke společnému brokeru a
 přijetí platného měření týmu White. Zákaznický export je zatím testován mockem,
-nikoli skutečnými výpadky API; na skutečném API je ověřené přihlášení, odeslání jedné teploty a její kontrolní načtení. Docker image byl sestaven a otestován v izolovaném demo
+nikoli skutečnými výpadky API; na skutečném API bylo zpětným čtením ověřeno
+přihlášení, všechny přítomné veličiny Blue, Red a White a alert skutečné
+nadlimitní teploty. Docker image byl sestaven a otestován v izolovaném demo
 režimu včetně neprivilegovaného účtu a zachování databáze při restartu kontejneru.
 
 ## Orientace v kódu a podklady k odevzdání

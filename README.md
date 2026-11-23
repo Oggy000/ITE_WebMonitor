@@ -46,9 +46,9 @@ starší zprávy z brokeru se automaticky nedotáhnou. Uložená měření přet
 
 ## Nastavení a splnění zadání
 
-V `.env` lze nastavit broker, přihlášení, limity a exportní API. Výchozí alarmový
-rozsah **18–30 °C** a stáří pro neaktuální senzor **180 s** jsou prozatímní,
-čekají na potvrzení vyučujícími. Vstup odpovídá dodané technické specifikaci:
+V `.env` lze nastavit broker, přihlášení, limity a exportní API. Alarmový rozsah Blue
+**17,5–26,5 °C** odpovídá zákaznickému API a offline limit **130 s** veřejné
+specifikaci školního monitoru. Vstup odpovídá dodané technické specifikaci:
 `ite26/blue`, `ite26/red`, `ite26/green`, `ite26/white`; `team_name`, UTC čas
 se šesti místy mikrosekund a číselná `temperature`. Ostatní měřené položky jsou
 volitelné. Chybné zprávy se odmítnou, duplicity se nezapočítávají.
@@ -57,12 +57,18 @@ Všechny požadavky **3.3 Webová vizualizace** jsou na kartě Přehled; histori
 je oddělená. Backend obsahuje validaci, trvalé ukládání, obnovení MQTT spojení
 po výpadku a trvalou frontu s opakováním zákaznického exportu.
 
-**Aimtec přihlášení účtem Blue i odeslání jedné skutečné teploty jsou ověřené.**
-Exportní adaptér odpovídá reálnému OpenAPI kontraktu. Automatické odesílání
-zůstává vypnuté (`API_URL` je prázdné); zatím byl schválen jen jeden ověřovací
-teplotní záznam. To neblokuje MQTT sběr a vizualizaci.
+**Automatické odesílání do Aimtec je v lokálním `.env` zapnuté.**
+Aplikace posílá skutečné čekající i nově přijaté zprávy, včetně přítomné vlhkosti
+a osvětlení. Simulovaná data se neposílají. Při překročení teplotních limitů odešle i zákaznický alert.
+Při výpadku zůstávají zprávy ve frontě. Čerstvá měření mají přednost před
+starší historií, která se postupně doposílá.
+Při nasazení na VM přeneste také `.env` přes SSH; hesla na GitHubu nejsou.
+Samotné stažení zdrojového kódu export na existující VM nezapne.
 Nastavení, mapování senzorů a ověření: [docs/API_SETUP.md](docs/API_SETUP.md).
 Hardware a MicroPython firmware nejsou součástí této webové aplikace.
+
+Školní monitor hodnotí posledních 24 hodin s časovou rezervou; jeho procento
+exportu není totožné s počítadlem úspěšných exportů v aplikaci.
 
 ## Testování
 
@@ -96,6 +102,6 @@ Kontrola zákaznického přihlášení bez odesílání měření:
 - `data/observatory.sqlite3` – skutečná data; `data/demo.sqlite3` – samostatné demo.
 - [Technický popis a konfigurace](docs/ARCHITEKTURA.md).
 - [Podklady k odevzdání](docs/ODEVZDANI.md).
-- [Pozdější nasazení na Debian VM](docs/DEBIAN_VM.md) – teď není potřeba.
+- [Nasazení na Debian VM](docs/DEBIAN_VM.md).
 
 Hesla, `.env`, databáze a virtuální prostředí nepatří do Gitu.

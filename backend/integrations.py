@@ -7,7 +7,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from .validation import iso_time
@@ -61,7 +61,7 @@ class Exporter:
                 body[key] = row[key]
         return body
 
-    def request(self, url, payload=None, expect_json=False):
+    def request(self, url, payload=None, expect_json=False, method=None):
         if not self.token:
             self.authenticate()
         body = json.dumps(payload, allow_nan=False).encode() if payload is not None else None
@@ -73,7 +73,7 @@ class Exporter:
             if self.token:
                 headers["Authorization"] = "Bearer " + self.token
             try:
-                req = Request(url, data=body, headers=headers, method="POST" if body is not None else "GET")
+                req = Request(url, data=body, headers=headers, method=method or ("POST" if body is not None else "GET"))
                 with urlopen(req, timeout=10) as response:
                     if not 200 <= response.status < 300:
                         raise ValueError("Unexpected HTTP status")
@@ -91,6 +91,12 @@ class Exporter:
         if self.config.api_format == "aimtec":
             for payload in self.aimtec.payloads(row):
                 self.request(self.config.api_url, payload=payload)
+            if row["temperature"] < self.config.temperature_min or row["temperature"] > self.config.temperature_max:
+                # A valid out-of-range reading must produce both a measurement
+                # and a customer alert. Keep it queued until both succeed.
+                alert = {"sensorUUID": self.aimtec.sensor_uuid(row["sensor_id"], "temperature"),
+                         "value": row["temperature"], "timestamp": self.aimtec.timestamp(row)}
+                self.request(self.config.api_alerts_url or urljoin(self.config.api_url, "alerts"), payload=alert)
         else:
             self.request(self.config.api_url, payload=self.payload(row))
 
@@ -100,7 +106,9 @@ class Exporter:
         now = time.time() if now is None else now
         with self.store.connect() as db:
             rows = db.execute("""SELECT m.*,o.attempts FROM outbox o JOIN measurements m
-                ON m.id=o.measurement_id WHERE o.next_attempt<=? ORDER BY o.next_attempt,m.id LIMIT ?""", (now, limit)).fetchall()
+                ON m.id=o.measurement_id WHERE o.next_attempt<=?
+                ORDER BY CASE WHEN m.measured_at>=? THEN 0 ELSE 1 END,
+                    o.next_attempt,m.id LIMIT ?""", (now, now - 300, limit)).fetchall()
         for row in rows:
             try:
                 self.deliver(row)

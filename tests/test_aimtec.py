@@ -40,10 +40,12 @@ class AimtecTest(unittest.TestCase):
         self.calls = []
         self.sensors = []
         self.saved = {}
+        self.alerts = {}
         self.login_count = 0
         self.expire_next = False
         self.fail_humidity = False
         self.lose_sensor_response = False
+        self.fail_alerts = False
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -56,6 +58,12 @@ class AimtecTest(unittest.TestCase):
             self.login_count += 1
             return Reply({"token": "jwt-" + str(self.login_count), "team": {"teamUUID": "own-blue-team"}})
         self.assertIn("Authorization", req.headers)
+        if "/sensors/" in req.full_url and req.get_method() == "PATCH":
+            uuid = req.full_url.rsplit('/', 1)[-1]
+            sensor = next(s for s in self.sensors if s['sensorUUID'] == uuid)
+            self.assertEqual(set(payload), {'minValue', 'maxValue'})
+            sensor.update(payload)
+            return Reply(sensor)
         if req.full_url.endswith("/sensors"):
             if req.get_method() == "GET":
                 return Reply(self.sensors.copy())
@@ -78,11 +86,17 @@ class AimtecTest(unittest.TestCase):
                 raise HTTPError(req.full_url, 503, "offline", {}, None)
             self.saved[(payload["sensorUUID"], payload["timestamp"])] = payload
             return Reply(payload)
+        if req.full_url.endswith("/alerts"):
+            self.assertEqual(set(payload), {"sensorUUID", "value", "timestamp"})
+            if self.fail_alerts:
+                raise HTTPError(req.full_url, 503, "offline", {}, None)
+            self.alerts[(payload['sensorUUID'], payload['timestamp'])] = payload
+            return Reply(payload)
         raise AssertionError(req.full_url)
 
-    def add(self, source="blue", extra=False, ago=1):
+    def add(self, source="blue", extra=False, ago=1, value=24.25):
         stamp = round(time.time() - ago, 6)
-        raw = json.loads(message(self.config, source, 24.25, stamp))
+        raw = json.loads(message(self.config, source, value, stamp))
         if extra:
             raw.update(humidity=55.5, illumination=120)
         self.assertEqual(self.store.ingest(json.dumps(raw))["status"], "accepted")
@@ -150,6 +164,19 @@ class AimtecTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.config.validate()
 
+    def test_recent_readings_are_delivered_before_backlog_without_losing_history(self):
+        self.add(ago=3600, value=21)
+        self.add(ago=3500, value=22)
+        self.add(ago=1, value=23)
+        with patch('backend.integrations.urlopen', side_effect=self.api):
+            exporter = Exporter(self.store)
+            exporter.run_once(limit=1)
+            self.assertEqual([m['value'] for m in self.saved.values()], [23])
+            self.assertEqual(self.store.dashboard()['export']['pending'], 2)
+            exporter.run_once()
+        self.assertEqual({m['value'] for m in self.saved.values()}, {21, 22, 23})
+        self.assertEqual(self.store.dashboard()['export']['pending'], 0)
+
     def test_lost_sensor_creation_response_does_not_register_twice(self):
         self.add()
         self.lose_sensor_response = True
@@ -162,6 +189,47 @@ class AimtecTest(unittest.TestCase):
         self.assertEqual(len(self.sensors), 1)
         self.assertEqual(self.store.dashboard()["export"]["pending"], 0)
         self.assertEqual(len([c for c in self.calls if c[0].endswith('/sensors') and c[1] == 'POST']), 1)
+
+    def test_out_of_range_produces_measurement_and_alert(self):
+        self.add(source='white', value=28)
+        with patch('backend.integrations.urlopen', side_effect=self.api):
+            Exporter(self.store).run_once()
+        self.assertEqual(len(self.saved), 1)
+        self.assertEqual(len(self.alerts), 1)
+        alert = next(iter(self.alerts.values()))
+        measurement = next(iter(self.saved.values()))
+        self.assertEqual(alert, {k:measurement[k] for k in ('sensorUUID', 'value', 'timestamp')})
+        self.assertEqual(self.store.dashboard()['export']['pending'], 0)
+
+    def test_alert_failure_keeps_message_queued_until_alert_is_delivered(self):
+        self.add(value=28)
+        self.fail_alerts = True
+        exporter = Exporter(self.store)
+        now = time.time()
+        with patch('backend.integrations.urlopen', side_effect=self.api):
+            exporter.run_once(now)
+        self.assertEqual(len(self.saved), 1)
+        self.assertEqual(len(self.alerts), 0)
+        self.assertEqual(self.store.dashboard()['export']['pending'], 1)
+        self.assertEqual(self.store.dashboard()['counters']['exported'], 0)
+        self.fail_alerts = False
+        with patch('backend.integrations.urlopen', side_effect=self.api):
+            exporter.run_once(now + 3)
+        self.assertEqual(len(self.alerts), 1)
+        self.assertEqual(self.store.dashboard()['export']['pending'], 0)
+
+    def test_limit_updates_only_touch_our_source_sensor(self):
+        own = {'name':'ITE26 / blue / temperature', 'sensorType':'TEMPERATURE', 'teamUUID':'own-blue-team', 'sensorUUID':'own', 'minValue':18, 'maxValue':30}
+        seeded = {'name':'R2-T2 Teploměr', 'sensorType':'TEMPERATURE', 'teamUUID':'own-blue-team', 'sensorUUID':'seeded', 'minValue':10, 'maxValue':40}
+        self.sensors = [own, seeded]
+        self.add()
+        with patch('backend.integrations.urlopen', side_effect=self.api):
+            Exporter(self.store).run_once()
+        patches = [call for call in self.calls if call[1] == 'PATCH']
+        self.assertEqual(len(patches), 1)
+        self.assertTrue(patches[0][0].endswith('/sensors/own'))
+        self.assertEqual((own['minValue'], own['maxValue']), (17.5,26.5))
+        self.assertEqual((seeded['minValue'], seeded['maxValue']), (10,40))
 
 
 if __name__ == "__main__":

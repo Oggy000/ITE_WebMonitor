@@ -75,7 +75,7 @@ function alertItems() {
       title:sensor.status === 'waiting' ? 'Čeká na první měření' : 'Data nejsou aktuální',
       message:sensor.status === 'waiting' ? 'Od spuštění sběru ještě nepřišla platná hodnota.' : `Poslední platné měření ${relative(sensor.last_measured_at)}. Limit je ${state.data.limits.offline_seconds} s.`});
     if (sensor.alert) items.push({sensor, type:'temperature', title:'Teplota mimo rozsah',
-      message:`${fmt(sensor.temperature, 2)} °C. Nastavený rozsah je ${fmt(state.data.limits.min, 0)} až ${fmt(state.data.limits.max, 0)} °C.${sensor.status === 'offline' ? ' Jde o poslední známou, neaktuální hodnotu.' : ''}`});
+      message:`${fmt(sensor.temperature, 2)} °C. Nastavený rozsah je ${fmt(state.data.limits.min, 1)} až ${fmt(state.data.limits.max, 1)} °C.${sensor.status === 'offline' ? ' Jde o poslední známou, neaktuální hodnotu.' : ''}`});
     return items;
   });
 }
@@ -92,7 +92,7 @@ function renderOverview() {
   ];
   $('#summary').innerHTML = cards.map(c => `<article class="summary-card"><span class="summary-icon">${icon(c.icon)}</span><div><div class="summary-value">${c.value}<span class="value-suffix">${c.suffix}</span></div><div class="summary-label">${c.label}</div></div></article>`).join('');
   $('#sensor-count').textContent = d.sensors.length;
-  $('#monitoring-rules').textContent = `Rozsah ${fmt(d.limits.min, 0)}–${fmt(d.limits.max, 0)} °C · neaktuální po ${d.limits.offline_seconds} s · obnova ${d.limits.refresh_seconds} s`;
+  $('#monitoring-rules').textContent = `Rozsah ${fmt(d.limits.min, 1)}–${fmt(d.limits.max, 1)} °C · neaktuální po ${d.limits.offline_seconds} s · obnova ${d.limits.refresh_seconds} s`;
   renderSensors();
   $('#alert-count').textContent = alerts.length;
   $('#alerts-content').innerHTML = alerts.length ? alerts.map(a => `<div class="alert-row ${a.type}">${icon(a.type === 'waiting' ? 'clock' : 'alert')}<div><strong>${escape(a.sensor.name)} · ${a.title}</strong><p>${escape(a.message)}</p></div><a href="${historyURL(a.sensor.id)}">Historie →</a></div>`).join('') : `<div class="all-clear">${icon('check')}Všechny senzory mají aktuální data a teploty jsou v nastaveném rozsahu.</div>`;
@@ -133,7 +133,7 @@ function renderSystem() {
     ['Běh aplikace', `${Math.floor(d.system.uptime_seconds / 3600)} h ${Math.floor(d.system.uptime_seconds / 60) % 60} min`]
   ];
   $('#config-details').innerHTML = rules.map(([title, value]) => `<dl><dt>${title}</dt><dd>${escape(value)}</dd></dl>`).join('');
-  $('.config-note').textContent = `Aktuální limity: ${fmt(d.limits.min, 0)}–${fmt(d.limits.max, 0)} °C a ${d.limits.offline_seconds} s. Jde o prozatímní nastavení. Po potvrzení vyučujícími je upravte v souboru .env a restartujte aplikaci.`;
+  $('.config-note').textContent = `Aktuální limity: ${fmt(d.limits.min, 1)}–${fmt(d.limits.max, 1)} °C a ${d.limits.offline_seconds} s. Veřejný školní monitor stanovuje offline limit 130 s. Teplotní rozsah vychází z nastavení účtu Blue v Aimtec. Změny se provádějí v .env a vyžadují restart.`;
   $('#event-count').textContent = d.events.length;
   $('#event-list').innerHTML = d.events.length ? d.events.map(e => `<div class="event-row ${escape(e.level)}">${icon(e.level === 'info' ? 'check' : 'alert')}<div><div class="event-category">${escape(e.category)}</div><div class="event-message">${escape(e.message)}</div></div><time>${day(e.timestamp)} · ${clock(e.timestamp)}</time></div>`).join('') : '<p class="empty-message">Zatím žádné provozní události.</p>';
 }
@@ -199,7 +199,7 @@ function drawChart() {
   svg.innerHTML=html;
   $('#chart-empty').hidden=points.length>0;
   $('#chart-empty').textContent=visible.length?'V tomto období nejsou žádná měření.':'Vyberte alespoň jeden senzor v legendě.';
-  $('#chart-limit-label').textContent=`Teplotní rozsah ${fmt(low,0)}–${fmt(high,0)} °C`;
+  $('#chart-limit-label').textContent=`Teplotní rozsah ${fmt(low,1)}–${fmt(high,1)} °C`;
   svg.onpointermove=(event)=>{
     if(!points.length)return;
     const box=svg.getBoundingClientRect();

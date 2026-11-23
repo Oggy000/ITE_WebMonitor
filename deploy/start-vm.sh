@@ -53,6 +53,10 @@ import json, urllib.request
 d = json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/dashboard", timeout=10))
 assert not d["demo"], "Demo must be disabled on the VM"
 print("LIVE mode. MQTT:", d["system"]["mqtt"])
+print("Aimtec export:", "ENABLED" if d["export"]["configured"] else "DISABLED",
+      "| pending:", d["export"]["pending"],
+      "| exported:", d["counters"]["exported"],
+      "| last success:", d["export"]["last_success"])
 for s in d["sensors"]:
     print(s["id"], "|", s["status"], "|", s["temperature"], "C |", s["total_count"], "stored readings")
 '

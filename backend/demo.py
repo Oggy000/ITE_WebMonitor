@@ -9,13 +9,8 @@ from .validation import parse_measurement
 
 
 def message(config, sensor, value, stamp):
-    if config.timestamp_format == "utc_naive":
-        stamp = datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")
-    elif config.timestamp_format == "iso":
-        stamp = datetime.fromtimestamp(stamp, timezone.utc).isoformat()
-    elif config.timestamp_format == "unix_ms":
-        stamp *= 1000
-    return json.dumps({config.field_sensor: sensor, config.field_value: round(value, 2), config.field_timestamp: stamp})
+    stamp = datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")
+    return json.dumps({"team_name": sensor, "temperature": round(value, 2), "timestamp": stamp})
 
 
 def temperature(index, stamp):
@@ -35,7 +30,7 @@ def seed(store):
             for offset in range(86400, 0, -300):
                 stamp = now - offset
                 value = temperature(index, stamp) + rng.uniform(-0.15, 0.15)
-                s, v, t, h, i = parse_measurement(message(store.config, sensor["id"], value, stamp), store.config, now)
+                s, v, t, h, i, _ = parse_measurement(message(store.config, sensor["id"], value, stamp), store.config, now)
                 rows.append((s, v, t, now, h, i))
         db.executemany("INSERT INTO measurements(sensor_id,temperature,measured_at,received_at,humidity,illumination) VALUES (?,?,?,?,?,?)", rows)
         db.execute("INSERT INTO counters VALUES ('valid',?) ON CONFLICT(name) DO UPDATE SET value=value+excluded.value", (len(rows),))

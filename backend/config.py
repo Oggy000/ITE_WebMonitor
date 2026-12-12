@@ -1,3 +1,4 @@
+"""Nastavení z .env a dvou JSON souborů. Hesla zůstávají jen na serveru."""
 import json
 import math
 import os
@@ -8,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_env(path=ROOT / ".env"):
-    """Small .env reader; explicitly set environment variables take precedence."""
+    """Načte .env; hodnoty nastavené v terminálu mají přednost."""
     if path.exists():
         for line in path.read_text().splitlines():
             line = line.strip()
@@ -32,7 +33,6 @@ class Config:
     temperature_max: float = 26.5
     physical_min: float = -55
     physical_max: float = 125
-    future_tolerance: int = 30
     refresh_seconds: int = 5
     mqtt_host: str = ""
     mqtt_port: int = 1883
@@ -43,28 +43,15 @@ class Config:
     mqtt_ca: str = ""
     mqtt_client_id: str = ""
     api_url: str = ""
-    api_format: str = "generic"
     api_sensors_url: str = ""
     api_alerts_url: str = ""
     api_sensor_map_file: str = "config/aimtec_sensors.json"
     api_sensor_map: dict = field(default_factory=dict)
     api_min_interval: float = 0.25
-    api_token: str = ""
     api_username: str = ""
     api_password: str = ""
     api_auth_url: str = ""
-    api_auth_user_field: str = "username"
-    api_auth_password_field: str = "password"
-    api_auth_token_field: str = "token"
     ingest_token: str = ""
-    field_sensor: str = "team_name"
-    field_value: str = "temperature"
-    field_timestamp: str = "timestamp"
-    timestamp_format: str = "utc_naive"
-    export_field_sensor: str = "team_name"
-    export_field_value: str = "temperature"
-    export_field_timestamp: str = "timestamp"
-    export_timestamp_format: str = "utc_naive"
     sensors: list = field(default_factory=lambda: [
         {"id": "blue", "name": "Senzor Blue", "team": "blue", "location": "Náš tým"},
         {"id": "red", "name": "Senzor Red", "team": "red", "location": "Tým Red", "temperature_min": 18, "temperature_max": 27},
@@ -74,27 +61,47 @@ class Config:
 
     @classmethod
     def from_env(cls, demo=False):
-        config = cls(demo=demo)
-        for name in cls.__dataclass_fields__:
-            if name in ("demo", "sensors", "api_sensor_map"):
-                continue
-            value = os.getenv(name.upper())
-            if value is not None:
-                default = getattr(config, name)
-                cast = type(default)
-                setattr(config, name, boolean(name.upper()) if cast is bool else cast(value))
-        config.demo = demo or boolean("DEMO_MODE")
+        # Každé nastavení je uvedené přímo, bez automatického přetypování atributů.
+        config = cls(
+            demo=demo or boolean("DEMO_MODE"),
+            database=os.getenv("DATABASE", "data/observatory.sqlite3"),
+            host=os.getenv("HOST", "127.0.0.1"),
+            port=int(os.getenv("PORT", "8000")),
+            offline_seconds=int(os.getenv("OFFLINE_SECONDS", "130")),
+            temperature_min=float(os.getenv("TEMPERATURE_MIN", "17.5")),
+            temperature_max=float(os.getenv("TEMPERATURE_MAX", "26.5")),
+            physical_min=float(os.getenv("PHYSICAL_MIN", "-55")),
+            physical_max=float(os.getenv("PHYSICAL_MAX", "125")),
+            refresh_seconds=int(os.getenv("REFRESH_SECONDS", "5")),
+            mqtt_host=os.getenv("MQTT_HOST", ""),
+            mqtt_port=int(os.getenv("MQTT_PORT", "1883")),
+            mqtt_topics=os.getenv("MQTT_TOPICS", cls.mqtt_topics),
+            mqtt_username=os.getenv("MQTT_USERNAME", ""),
+            mqtt_password=os.getenv("MQTT_PASSWORD", ""),
+            mqtt_tls=boolean("MQTT_TLS"),
+            mqtt_ca=os.getenv("MQTT_CA", ""),
+            mqtt_client_id=os.getenv("MQTT_CLIENT_ID", ""),
+            api_url=os.getenv("API_URL", ""),
+            api_sensors_url=os.getenv("API_SENSORS_URL", ""),
+            api_alerts_url=os.getenv("API_ALERTS_URL", ""),
+            api_auth_url=os.getenv("API_AUTH_URL", ""),
+            api_username=os.getenv("API_USERNAME", ""),
+            api_password=os.getenv("API_PASSWORD", ""),
+            api_sensor_map_file=os.getenv("API_SENSOR_MAP_FILE", "config/aimtec_sensors.json"),
+            api_min_interval=float(os.getenv("API_MIN_INTERVAL", "0.25")),
+            ingest_token=os.getenv("INGEST_TOKEN", ""),
+        )
         if config.demo:
-            # Demo and real readings must never share a database or connections.
             config.database = os.getenv("DEMO_DATABASE", "data/demo.sqlite3")
+            if Path(config.database).resolve() == Path(os.getenv("DATABASE", cls.database)).resolve():
+                raise ValueError("Demo musí používat jinou databázi než skutečná měření.")
         sensor_file = os.getenv("SENSORS_FILE", str(ROOT / "config/sensors.json"))
         if Path(sensor_file).exists():
             config.sensors = json.loads(Path(sensor_file).read_text())
-        if config.api_format == "aimtec":
-            mapping_file = Path(config.api_sensor_map_file)
-            if not mapping_file.is_absolute():
-                mapping_file = ROOT / mapping_file
-            config.api_sensor_map = json.loads(mapping_file.read_text())
+        mapping_file = Path(config.api_sensor_map_file)
+        if not mapping_file.is_absolute():
+            mapping_file = ROOT / mapping_file
+        config.api_sensor_map = json.loads(mapping_file.read_text())
         config.validate()
         return config
 
@@ -110,19 +117,13 @@ class Config:
             raise ValueError("Časové intervaly musí být kladné.")
         if not all(math.isfinite(v) for v in (self.physical_min, self.physical_max, self.temperature_min, self.temperature_max)):
             raise ValueError("Teplotní limity musí být konečná čísla.")
-        if self.future_tolerance < 0:
-            raise ValueError("Tolerance budoucího času musí být nezáporná.")
         if not math.isfinite(self.api_min_interval) or not 0 <= self.api_min_interval <= 10:
             raise ValueError("API_MIN_INTERVAL musí být 0–10 sekund.")
-        if self.api_format not in ("generic", "aimtec"):
-            raise ValueError("API_FORMAT musí být generic nebo aimtec.")
-        if self.api_url and self.api_format == "aimtec":
+        if self.api_url and not self.demo:
             if not all((self.api_sensors_url, self.api_auth_url, self.api_username, self.api_password)):
                 raise ValueError("Aimtec export vyžaduje API_SENSORS_URL, API_AUTH_URL, API_USERNAME a API_PASSWORD.")
         if not self.physical_min <= self.temperature_min < self.temperature_max <= self.physical_max:
             raise ValueError("Neplatné teplotní limity.")
-        if self.timestamp_format not in ("iso", "utc_naive", "unix", "unix_ms") or self.export_timestamp_format not in ("iso", "utc_naive", "unix", "unix_ms"):
-            raise ValueError("Formát času musí být iso, utc_naive, unix nebo unix_ms.")
         if not isinstance(self.sensors, list) or not self.sensors:
             raise ValueError("Musí být definovány senzory všech týmů.")
         ids = []

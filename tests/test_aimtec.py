@@ -2,6 +2,7 @@ import json
 import tempfile
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -25,7 +26,7 @@ class AimtecTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         mapping = {'blue': {'temperature':'blue-temperature', 'humidity':'blue-humidity', 'illumination':'blue-illumination'}}
-        self.config = Config(database=str(Path(self.tmp.name) / 'test.sqlite3'), api_format='aimtec',
+        self.config = Config(database=str(Path(self.tmp.name) / 'test.sqlite3'), 
                              api_url='https://customer.example/api/measurements',
                              api_sensors_url='https://customer.example/api/sensors',
                              api_auth_url='https://customer.example/api/auth/login',
@@ -33,7 +34,9 @@ class AimtecTest(unittest.TestCase):
                              api_min_interval=0)
         self.store = Store(self.config)
         self.calls, self.saved, self.alerts = [], {}, {}
-        self.sensors = [dict(sensorUUID=uuid, sensorType={'temperature':'TEMPERATURE', 'humidity':'HUMIDITY', 'illumination':'ILLUMINATION'}[q], teamUUID='own-blue-team', name=source + '/' + q)
+        self.sensors = [dict(sensorUUID=uuid, sensorType={'temperature':'TEMPERATURE', 'humidity':'HUMIDITY', 'illumination':'ILLUMINATION'}[q], teamUUID='own-blue-team', name=source + '/' + q,
+                             minValue={'temperature':17.5, 'humidity':30, 'illumination':100}[q],
+                             maxValue={'temperature':26.5, 'humidity':70, 'illumination':1000}[q])
                         for source, fields in mapping.items() for q, uuid in fields.items()]
         self.login_count = 0
         self.expire_next = self.fail_humidity = self.fail_alerts = False
@@ -188,6 +191,49 @@ class AimtecTest(unittest.TestCase):
         m = next(iter(self.saved.values()))
         self.assertEqual(next(iter(self.alerts.values())), {k:m[k] for k in ('sensorUUID','value','timestamp')})
 
+    def test_live_reading_arriving_during_backfill_goes_next(self):
+        self.add(ago=7200, value=21)
+        self.add(ago=3600, value=22)
+        exporter = Exporter(self.store)
+        def api_with_new_reading(request, **kwargs):
+            result = self.api(request, **kwargs)
+            if request.full_url == self.config.api_url and len(self.saved) == 1:
+                self.add(ago=0, value=24)
+            return result
+        with patch('backend.integrations.urlopen', side_effect=api_with_new_reading):
+            self.assertEqual(exporter.run_once(), 3)
+        self.assertEqual([p['value'] for p in self.saved.values()], [22, 24, 21])
+
+    def test_mqtt_time_is_preserved_in_web_measurements_and_alerts(self):
+        for stamp in ('2026-07-10T14:59:42.129011', '2026-11-29T14:59:42.129011'):
+            # Oba časy jsou v UTC, i když se místní letní a zimní čas liší.
+            raw = json.dumps(dict(team_name='blue', temperature=126, timestamp=stamp))
+            self.assertEqual(self.store.ingest(raw, topic='ite26/blue')['status'], 'accepted')
+            with patch('backend.integrations.urlopen', side_effect=self.api):
+                Exporter(self.store).run_once()
+            key = ('blue-temperature', stamp + 'Z')
+            self.assertEqual(self.saved[key]['value'], 126)
+            self.assertEqual(self.alerts[key]['value'], 126)
+            instant = datetime.fromisoformat(stamp).replace(tzinfo=timezone.utc).timestamp()
+            blue = self.store.dashboard(instant)['sensors'][0]
+            self.assertEqual(blue['last_measured_at'], stamp + 'Z')
+            self.assertEqual(blue['alert'], 'high')
+
+    def test_school_warnings_and_large_integer_do_not_discard_valid_measurement(self):
+        now = time.time()
+        raw = json.loads(message(self.config, 'blue', 126, now + 3600))
+        raw.update(illumination=2**63+1, extra=True)
+        self.assertEqual(self.store.ingest(json.dumps(raw), now=now)['status'], 'accepted')
+        dash = self.store.dashboard(now+3601)
+        self.assertEqual(dash['counters']['invalid'], 0)
+        self.assertEqual(dash['sensors'][0]['illumination'], raw['illumination'])
+        self.assertIn('DS18B20', dash['events'][0]['message'])
+        self.assertIn('Čas', dash['events'][0]['message'])
+        self.assertIn('neznámé', dash['events'][0]['message'])
+        with patch('backend.integrations.urlopen', side_effect=self.api):
+            Exporter(self.store).run_once()
+        self.assertEqual(self.saved[('blue-illumination', raw['timestamp']+'Z')]['value'], raw['illumination'])
+
     def test_only_blue_alerts_exported_while_other_alerts_stay_local(self):
         next(s for s in self.config.sensors if s['id'] == 'red').update(temperature_min=18, temperature_max=27)
         self.add('red', value=31)
@@ -208,6 +254,43 @@ class AimtecTest(unittest.TestCase):
         with patch('backend.integrations.urlopen', side_effect=self.api): Exporter(self.store).run_once(now+3)
         self.assertEqual(len(self.alerts), 1)
         self.assertEqual(self.store.dashboard()['export']['pending'], 0)
+
+    def test_optional_quantities_use_customer_limits_and_send_alerts(self):
+        raw = json.loads(message(self.config, 'blue', 24.25, time.time() - 1))
+        raw.update(humidity=80, illumination=50)
+        self.store.ingest(json.dumps(raw))
+        with patch('backend.integrations.urlopen', side_effect=self.api):
+            Exporter(self.store).run_once()
+        self.assertEqual(len(self.saved), 3)
+        self.assertEqual({alert['sensorUUID'] for alert in self.alerts.values()},
+                         {'blue-humidity', 'blue-illumination'})
+        self.assertEqual(self.store.dashboard()['export']['pending'], 0)
+
+    def test_customer_limits_override_local_limits_for_export_alerts(self):
+        self.sensors[0].update(minValue=20, maxValue=22)
+        self.add(value=23)
+        with patch('backend.integrations.urlopen', side_effect=self.api):
+            Exporter(self.store).run_once()
+        self.assertEqual(len(self.alerts), 1)
+        self.assertIsNone(self.store.dashboard()['sensors'][0]['alert'])
+
+    def test_exact_customer_boundaries_do_not_create_alerts(self):
+        for index, value in enumerate((17.5, 26.5)):
+            raw = json.loads(message(self.config, 'blue', value, time.time() - index - 1))
+            raw.update(humidity=(30, 70)[index], illumination=(100, 1000)[index])
+            self.store.ingest(json.dumps(raw))
+        with patch('backend.integrations.urlopen', side_effect=self.api):
+            Exporter(self.store).run_once()
+        self.assertEqual(len(self.saved), 6)
+        self.assertEqual(len(self.alerts), 0)
+
+    def test_missing_optional_mapping_does_not_silently_drop_quantity(self):
+        del self.config.api_sensor_map['blue']['humidity']
+        self.add(extra=True)
+        with patch('backend.integrations.urlopen', side_effect=self.api):
+            Exporter(self.store).run_once()
+        self.assertEqual(len(self.saved), 0)
+        self.assertEqual(self.store.dashboard()['export']['pending'], 1)
 
     def test_rate_limit_pauses_entire_queue_and_survives_restart(self):
         self.add(ago=1)

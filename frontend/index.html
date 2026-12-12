@@ -3,77 +3,74 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f7fb">
-  <meta name="description" content="Přehled teplot, historie a stav senzorů týmu Blue – KKY/ITE.">
   <title>Přehled senzorů · Tým Blue</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/styles.css">
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
-  <svg class="svg-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
-    <symbol id="i-sensor" viewBox="0 0 24 24"><rect x="8" y="7" width="8" height="14" rx="3"/><path d="M12 17v-6M4.5 10a9 9 0 0 1 15 0M7 6a8 8 0 0 1 10 0M10 3a7 7 0 0 1 4 0"/></symbol>
-    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18M6 15l5-6 4 3 5-7"/></symbol>
-    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
-    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
-    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
-    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
-    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol>
-    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
-    <symbol id="i-temp" viewBox="0 0 24 24"><path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z M12 9v9"/><circle cx="12" cy="18" r="1"/></symbol>
-    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m10 4-8 14a2 2 0 0 0 2 3h16a2 2 0 0 0 2-3L14 4a2.3 2.3 0 0 0-4 0ZM12 9v4M12 17h.01"/></symbol>
-    <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M16 6.5h2M16 17.5h2"/></symbol>
-    <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4M8 16l-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 2 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0" transform="translate(1 -1)"/></symbol>
-    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
-    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
-    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
-    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></symbol>
-  </svg>
-  <a class="skip-link" href="#main">Přejít k obsahu</a>
   <header class="site-header">
     <div class="header-inner">
-      <a class="brand" href="#overview"><span class="brand-icon"><svg viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="16" rx="13" ry="6" transform="rotate(-45 16 16)"/><ellipse cx="16" cy="16" rx="13" ry="6" transform="rotate(45 16 16)"/><circle cx="16" cy="16" r="3"/></svg></span><span>Teploty<span class="brand-detail">KKY / ITE · Tým Blue</span></span></a>
-      <div class="connection-indicator" id="connection-indicator" role="status"><span class="dot"></span><span>Připojování…</span></div>
-    </div>
-    <nav class="tabs" aria-label="Hlavní navigace">
-      <a class="tab active" href="#overview" data-nav="overview" aria-current="page"><svg aria-hidden="true"><use href="#i-grid"/></svg>Přehled</a>
-      <a class="tab" href="#history" data-nav="history"><svg aria-hidden="true"><use href="#i-chart"/></svg>Historie</a>
-      <a class="tab" href="#system" data-nav="system"><svg aria-hidden="true"><use href="#i-pulse"/></svg>Stav systému</a>
-    </nav>
-  </header>
-  <main id="main">
-    <div class="page-heading"><div><h1 id="page-title">Přehled senzorů</h1><p id="page-subtitle">Aktuální teploty a statistiky za posledních 24 hodin.</p></div><button class="button secondary" id="refresh-button"><svg aria-hidden="true"><use href="#i-pulse"/></svg>Obnovit</button></div>
-    <div class="notice error" id="connection-error" role="alert" hidden><svg aria-hidden="true"><use href="#i-alert"/></svg><span>Server není dostupný. Zobrazené hodnoty nemusí být aktuální. Spojení zkoušíme obnovit automaticky.</span><button id="retry-button">Zkusit znovu</button></div>
-    <div class="notice demo" id="mode-notice" hidden><svg aria-hidden="true"><use href="#i-info"/></svg><span><strong>Ukázkový režim.</strong> Hodnoty jsou simulované. Pro skutečná MQTT data spusťte aplikaci bez přepínače --demo.</span></div>
-
-    <section id="overview-view" data-views="overview">
-      <div class="summary-grid" id="summary" aria-label="Souhrn"><div class="loading-placeholder">Načítání přehledu…</div></div>
-      <div class="section-heading"><h2>Všechny senzory <span class="count-badge" id="sensor-count">—</span></h2><span class="muted" id="monitoring-rules">Obnovování každých 5 s</span></div>
-      <div class="sensor-grid" id="sensor-grid"><div class="loading-placeholder">Čekáme na spojení se serverem…</div></div>
-      <section class="panel alerts-panel" aria-labelledby="alerts-title"><div class="panel-heading"><div><h2 id="alerts-title">Upozornění</h2><p>Neaktuální data a teploty mimo nastavený rozsah.</p></div><span class="count-badge" id="alert-count">—</span></div><div id="alerts-content"><p class="empty-message">Načítání stavu senzorů…</p></div></section>
-      <a class="history-shortcut" href="#history"><span><strong>Prohlédnout historii měření</strong><small>Graf, jednotlivá měření a stažení dat do CSV.</small></span><svg aria-hidden="true"><use href="#i-chevron"/></svg></a>
-    </section>
-
-    <section id="history-view" data-views="history" hidden>
-      <div class="history-controls">
-        <label class="filter-label">Senzor<select id="history-sensor"><option value="">Všechny senzory</option></select></label>
-        <div class="filter-label"><span>Období</span><div class="range-switch" role="group" aria-label="Časový rozsah"><button data-hours="1" aria-pressed="false">1 hodina</button><button data-hours="6" aria-pressed="false">6 hodin</button><button data-hours="24" class="selected" aria-pressed="true">24 hodin</button><button data-hours="168" aria-pressed="false">7 dní</button></div></div>
-        <a class="button secondary export-link" href="/api/export.csv?hours=24"><svg aria-hidden="true"><use href="#i-down"/></svg>Stáhnout CSV</a>
+      <div class="brand"><img src="/assets/favicon.svg" width="42" height="42" alt="">
+        <div>Teploty<span class="brand-detail">KKY / ITE · Tým Blue</span></div>
       </div>
-      <div class="notice error" id="history-error" role="alert" hidden>Historii se nepodařilo načíst. Zkuste ji obnovit tlačítkem Obnovit.</div>
-      <section class="panel chart-panel"><div class="panel-heading"><div><h2>Vývoj teploty</h2><p id="chart-description">Porovnání senzorů ve vybraném období.</p></div></div><div class="chart-legend" id="chart-legend"></div><div class="chart-container" id="chart-container"><svg id="temperature-chart" viewBox="0 0 800 255" role="img" aria-label="Graf teplot v čase"></svg><div id="chart-empty" class="chart-empty" hidden>V tomto období nejsou žádná měření.</div><div id="chart-tooltip" class="chart-tooltip" hidden></div></div><div class="chart-footer"><span><span class="range-line"></span><span id="chart-limit-label">Nastavený teplotní rozsah</span></span><span>Časové průměry · čas v Praze</span></div></section>
-      <section class="panel table-panel"><div class="panel-heading"><div><h2>Naměřené hodnoty</h2><p id="table-description">Platná měření ve vybraném období.</p></div></div><div class="table-scroll"><table><thead><tr><th>Senzor / tým</th><th>Teplota</th><th>Čas měření</th><th>Vlhkost</th><th>Osvětlení</th><th>Teplotní rozsah</th></tr></thead><tbody id="measurement-rows"><tr><td colspan="6" class="empty-cell">Načítání měření…</td></tr></tbody></table></div><div class="table-footer"><span id="table-pagination">—</span><div class="pagination"><button class="button secondary" id="previous-page" disabled>← Předchozí</button><button class="button secondary" id="next-page" disabled>Další →</button></div></div></section>
-    </section>
+      <span id="connection" role="status">Připojování…</span>
+    </div>
+  </header>
 
-    <section id="system-view" data-views="system" hidden>
-      <div class="system-grid" id="system-grid"></div>
-      <details class="panel config-panel"><summary>Pravidla a připojení <span class="muted">Aktuální nastavení</span></summary><div id="config-details" class="config-details"></div><p class="config-note">Teplotní rozsah Blue je 17,5–26,5 °C, offline limit podle školního monitoru je 130 s.</p></details>
-      <details class="panel mapping-panel"><summary>Přiřazení zákaznických senzorů <span class="muted">Aimtec</span></summary><div id="customer-mapping" class="config-details"></div></details>
-      <details class="panel events-panel"><summary>Provozní události <span class="count-badge" id="event-count">0</span></summary><div id="event-list"></div></details>
+  <main>
+    <h1>Přehled senzorů</h1>
+    <p id="updated">Načítání posledních měření…</p>
+    <noscript>Pro živý přehled zapněte JavaScript.</noscript>
+    <p id="error" class="notice" role="alert" hidden>Spojení se serverem se přerušilo. Zobrazené údaje mohou být zastaralé.</p>
+    <div class="summary-grid">
+      <div class="summary-card"><strong id="online">—</strong>Aktuální senzory</div>
+      <div class="summary-card"><strong id="valid">—</strong>Platná měření za 24 h</div>
+      <div class="summary-card"><strong id="alerts">—</strong>Teploty mimo rozsah</div>
+    </div>
+    <section aria-labelledby="sensors-title">
+      <h2 id="sensors-title">Všechny senzory</h2>
+      <div class="card-grid" id="sensors"></div>
     </section>
-    <footer class="main-footer"><span>KKY / ITE · Tým Blue</span><span id="last-updated" role="status">Čekáme na první aktualizaci</span></footer>
+    <section aria-labelledby="charts-title">
+      <h2 id="charts-title">Vývoj teploty za posledních 24 hodin</h2>
+      <p>Každý bod je průměr měření za čtyři minuty.</p>
+      <p id="history-error" class="notice" role="alert" hidden>Grafy se nepodařilo obnovit.</p>
+      <div class="card-grid" id="charts"></div>
+    </section>
   </main>
-  <noscript><p class="noscript">Pro zobrazení živých dat povolte JavaScript.</p></noscript>
+
+  <template id="sensor-template">
+    <article class="card">
+      <header><div><h3></h3><small class="id"></small></div><span class="status"></span></header>
+      <div class="reading"><div><strong class="temperature"></strong> °C</div>
+        <div class="last">Poslední měření<time></time></div>
+      </div>
+      <p class="range"></p>
+      <p class="extras" hidden></p>
+      <dl class="stats">
+        <div><dt>Průměr za 24 h</dt><dd class="average"></dd></div>
+        <div><dt>Měření za 24 h</dt><dd class="count"></dd></div>
+        <div><dt>Měření celkem</dt><dd class="total"></dd></div>
+      </dl>
+    </article>
+  </template>
+
+  <template id="chart-template">
+    <article class="card chart">
+      <h3></h3>
+      <p class="empty" hidden>Za posledních 24 hodin nejsou žádná platná měření.</p>
+      <figure>
+        <svg viewBox="0 0 400 110" role="img">
+          <title></title>
+          <path class="grid" d="M42 10 H396 M42 95 H396"/>
+          <text class="high" x="0" y="15"></text>
+          <text class="low" x="0" y="98"></text>
+          <path class="line"></path>
+        </svg>
+        <figcaption><span>před 24 h</span><span>před 12 h</span><span>nyní</span></figcaption>
+      </figure>
+    </article>
+  </template>
 </body>
 </html>

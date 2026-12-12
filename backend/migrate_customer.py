@@ -13,8 +13,6 @@ from .store import Store
 
 def requeue_blue(store, apply=False):
     c = store.config
-    if c.api_format != 'aimtec':
-        return 0
     target = c.api_sensor_map.get('blue', {})
     if not target.get('temperature'):
         raise ValueError('Chybí cílový teplotní senzor Blue; migrace se neprovede.')

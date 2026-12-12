@@ -1,3 +1,4 @@
+"""Flask obsluhuje statický web a několik GET endpointů pro JavaScript."""
 import csv
 import hmac
 import io
@@ -82,11 +83,17 @@ def create_app(store, runtime):
         if not hmac.compare_digest(request.headers.get("Authorization", ""), "Bearer " + token):
             return jsonify(error="Neplatná autorizace."), 401
         result = store.ingest(request.get_data())
-        return jsonify(result), (422 if result["status"] == "rejected" else 201 if result["status"] == "accepted" else 200)
+        status_code = {"rejected": 422, "accepted": 201, "duplicate": 200}
+        return jsonify(result), status_code[result["status"]]
 
     @app.get("/health")
-    @app.get("/api/health")
     def health():
+        with store.connect() as db:
+            db.execute("SELECT 1")
+        return jsonify(status="ok")
+
+    @app.get("/api/health")
+    def diagnostics():
         with store.connect() as db:
             db.execute("SELECT 1").fetchone()
         return jsonify(status="ok", demo=store.config.demo, **runtime.health())

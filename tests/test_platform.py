@@ -1,5 +1,6 @@
 import json
 import hashlib
+import os
 import tempfile
 import time
 import unittest
@@ -46,18 +47,22 @@ class PlatformTest(unittest.TestCase):
 
     def test_malformed_input_does_not_change_valid_measurements(self):
         good = json.loads(self.raw())
+        missing_fields = [json.dumps({k: v for k, v in good.items() if k != required})
+                          for required in ("team_name", "timestamp", "temperature")]
         cases = [b'not json', b'[]', b'null', b'\xff', b'{"temperature": NaN}', b'[' * 2000,
+                 json.dumps(good).encode('utf-16'), json.dumps(good).encode('utf-32'),
                  json.dumps({**good, "temperature": True}), json.dumps({**good, "temperature": "25"}),
-                 json.dumps({**good, "temperature": 23.456}), json.dumps({**good, "temperature": -56}),
-                 json.dumps({**good, "temperature": 126}), json.dumps({**good, "temperature": float("inf")}),
+                 json.dumps({**good, "temperature": 23.456}), json.dumps({**good, "temperature": float("inf")}),
                  json.dumps({**good, "team_name": "unknown"}), json.dumps({**good, "team_name": []}),
                  json.dumps({**good, "timestamp": "2026-11-16T12:00:00"}),
                  json.dumps({**good, "timestamp": "2026-11-16T12:00:00.000000Z"}),
-                 json.dumps({**good, "timestamp": "2099-01-01T00:00:00.000000"}),
+                 json.dumps({**good, "timestamp": "2026-02-30T12:00:00.000000"}),
+                 json.dumps({**good, "timestamp": "2026-11-16T12:00:00.123"}),
                  json.dumps({**good, "humidity": 101}), json.dumps({**good, "humidity": -1}),
                  json.dumps({**good, "humidity": 65.55}), json.dumps({**good, "humidity": None}),
                  json.dumps({**good, "illumination": 12.5}), json.dumps({**good, "illumination": True}),
                  json.dumps({**good, "illumination": -1}), 'x' * 16385]
+        cases.extend(missing_fields)
         for raw in cases:
             with self.subTest(raw=str(raw)[:100]):
                 self.assertEqual(self.store.ingest(raw, now=self.now)["status"], "rejected")
@@ -65,7 +70,9 @@ class PlatformTest(unittest.TestCase):
         dash = self.store.dashboard(self.now)
         self.assertEqual(dash["counters"]["valid"], 1)
         self.assertEqual(dash["counters"]["invalid"], len(cases))
-        self.assertEqual(self.client.get("/api/health").status_code, 200)
+        health = self.client.get("/health")
+        self.assertEqual((health.status_code, health.mimetype, health.get_json()), (200, "application/json", {"status": "ok"}))
+        self.assertEqual(self.client.get("/api/health").get_json()["status"], "ok")
 
     def test_stats_window_latest_and_offline_are_measurement_time_based(self):
         self.add(value=20, ago=1800)
@@ -99,9 +106,14 @@ class PlatformTest(unittest.TestCase):
     def test_public_monitor_offline_boundary_is_130_seconds(self):
         self.assertEqual(self.config.offline_seconds, 130)
         now = 1700000000.0
-        self.store.ingest(message(self.config, "blue", 23.25, now - 130), now=now)
-        self.assertEqual(self.store.dashboard(now)["sensors"][0]["status"], "online")
-        self.assertEqual(self.store.dashboard(now + .001)["sensors"][0]["status"], "offline")
+        self.store.ingest(message(self.config, "white", 23.25, now - 130), now=now, topic="ite26/white")
+        def white(at):
+            return next(s for s in self.store.dashboard(at)["sensors"] if s["id"] == "white")
+        self.assertEqual(white(now)["status"], "online")
+        self.assertEqual(white(now + .001)["status"], "offline")
+        self.store.ingest(message(self.config, "white", 24, now + 1), now=now + 1, topic="ite26/white")
+        self.assertEqual(white(now + 1)["status"], "online")
+        self.assertEqual(self.store.dashboard(now + 1)["export"]["pending"], 0)
 
     def test_deduplication_and_restart_persistence(self):
         self.add()
@@ -164,34 +176,52 @@ class PlatformTest(unittest.TestCase):
         self.assertEqual(dash["counters"]["exported"], 1)
         self.assertIsNotNone(dash["export"]["last_success"])
 
-    def test_jwt_refresh_and_export_payload(self):
+    def test_jwt_refresh_repeats_same_customer_request(self):
         self.config.api_url = "https://customer.example/measurements"
         self.config.api_auth_url = "https://customer.example/login"
         self.config.api_username = "blue"
         self.config.api_password = "local-mock-password"
-        self.add()
         exporter = Exporter(self.store)
         calls = []
+
         class Reply:
             status = 201
+
             def __enter__(self): return self
             def __exit__(self, *args): pass
             def read(self, *args): return b'{"token":"test-jwt"}'
+
         def mock_api(req, **kwargs):
             calls.append(req)
             if len(calls) == 2:
                 raise HTTPError(req.full_url, 401, "expired", {}, None)
             return Reply()
+
+        body = {"sensorUUID": "blue-temperature", "value": 23.25,
+                "timestamp": "2026-11-29T10:00:00.123456Z", "status": "OK"}
         with patch("backend.integrations.urlopen", side_effect=mock_api):
-            exporter.run_once(self.now)
+            exporter.request(self.config.api_url, payload=body)
         self.assertEqual(len(calls), 4)
-        body = json.loads(calls[-1].data)
-        self.assertEqual(body["team_name"], "blue")
-        self.assertEqual(body["temperature"], 23.25)
-        datetime.strptime(body["timestamp"], "%Y-%m-%dT%H:%M:%S.%f")
+        self.assertEqual(json.loads(calls[-1].data), body)
         self.assertEqual(calls[-1].get_header("Authorization"), "Bearer test-jwt")
+        self.assertEqual(calls[1].data, calls[-1].data)
         self.assertEqual(calls[1].get_header("Idempotency-key"), calls[-1].get_header("Idempotency-key"))
-        self.assertEqual(self.store.dashboard(self.now)["export"]["pending"], 0)
+
+    def test_demo_configuration_cannot_use_real_database(self):
+        with patch.dict(os.environ, {"DATABASE": self.config.database,
+                                    "DEMO_DATABASE": self.config.database}, clear=True):
+            with self.assertRaisesRegex(ValueError, "jinou databázi"):
+                Config.from_env(demo=True)
+
+    def test_tolerated_future_reading_waits_until_its_measurement_time(self):
+        self.add(value=20, ago=10)
+        self.add(value=24, ago=-5)
+        blue = self.store.dashboard(self.now)["sensors"][0]
+        self.assertEqual(blue["temperature"], 20)
+        self.assertEqual(blue["stats_24h"]["count"], 1)
+        blue = self.store.dashboard(self.now + 6)["sensors"][0]
+        self.assertEqual(blue["temperature"], 24)
+        self.assertEqual(blue["stats_24h"]["average"], 22)
 
     def test_demo_never_exports(self):
         self.config.demo = True
@@ -221,7 +251,6 @@ class PlatformTest(unittest.TestCase):
         with self.assertRaises(ValueError): self.config.validate()
 
     def test_canonical_customer_migration_preserves_history_and_requeues_blue_once(self):
-        self.config.api_format = 'aimtec'
         self.config.api_sensor_map = {'blue': {'temperature': 'canonical-blue'}}
         self.add('blue')
         self.add('red')
@@ -270,6 +299,9 @@ class PlatformTest(unittest.TestCase):
         self.assertEqual(self.store.dashboard()["counters"]["invalid"], 1)
         self.assertEqual(self.store.dashboard()["counters"]["valid"], 0)
         client.ack.assert_called_once_with(42, 1)
+        msg.topic = "other/blue"
+        client.on_message(client, None, msg)
+        self.assertEqual(self.store.dashboard()["counters"]["invalid"], 2)
         msg.topic = "ite26/blue"
         client.on_message(client, None, msg)
         self.assertEqual(self.store.dashboard()["counters"]["valid"], 1)

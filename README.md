@@ -1,113 +1,149 @@
-# Teploty · Tým Blue
+# Teploty · Web monitor (tým Blue)
 
-Repozitář: https://github.com/Oggy000/ITE_WebMonitor
+Jednoduchá IoT aplikace pro KKY/ITE: sbírá MQTT měření teploty (DS18B20) všech
+týmů ze školního brokru, ukládá je do SQLite, zobrazuje je na webu a vlastní
+měření týmu Blue exportuje do zákaznického REST API (Aimtec EnviServer).
 
-**Kompletní popis v jednom souboru: [Jak celý projekt funguje](docs/JAK_TO_FUNGUJE.md).**
+Provoz na školní VM: **https://aether209.zcu.cz/**
 
-Jednoduchá webová vizualizace pro KKY/ITE. **Lokálně stačí jeden příkaz.**
-Python backend odebírá skutečná MQTT data a ukládá je do SQLite. Frontend nemá
-build ani závislosti na Node.js. Pro lokální spuštění není potřeba Docker.
-
-## Spuštění na tomto počítači
-
-V terminálu v adresáři projektu:
-
-```bash
-./start.sh
+```text
+Senzory → MQTT broker → validace → SQLite → Flask → prohlížeč
+                                     │
+                                fronta Blue → Aimtec REST API
 ```
 
-Otevřete **http://localhost:8000**. Ukončení: **Ctrl+C**.
-Skript při prvním spuštění připraví Python prostředí a potřebné knihovny.
-Existující `.env` obsahuje konfiguraci dodaného brokeru; přihlašovací údaje se
-neukládají do Gitu. Lokální MQTT client ID je jiné než na VM.
+## Jak aplikace funguje
 
-Pokud je port obsazený: `PORT=8001 ./start.sh` a otevřete `http://localhost:8001`.
+Celé řešení běží v jednom Python procesu (Flask + waitress + paho-mqtt):
 
-Bez dostupného brokeru lze vyzkoušet rozhraní na simulovaných datech:
+1. **Sběr.** MQTT klient se přihlásí ke školnímu brokeru a odposlouchává témata
+   `ite26/blue`, `ite26/red`, `ite26/green`, `ite26/white` (QoS 1, automatický
+   reconnect po výpadku).
+2. **Validace.** Každá zpráva se před uložením zkontroluje: platný JSON,
+   `team_name` se shoduje s tématem, teplota je číslo s nejvýše dvěma
+   desetinnými místy, volitelná vlhkost 0–100 % (jedno desetinné místo) a
+   osvětlení (nezáporné celé číslo), čas v přesném formátu UTC. Neplatná
+   zpráva se odmítne, zapíše se do událostí a sběr dál běží.
+3. **Ukládání.** Platná měření jdou do SQLite (režim WAL). Duplicity potlačí
+   UNIQUE omezení a `INSERT OR IGNORE`. U týmu Blue se ve stejné transakci
+   založí i exportní úloha, takže se stane nemožné, aby byla zpráva potvrzena
+   MQTT bez exportní úlohy.
+4. **Export.** Samostatné vlákno bere Blue úlohy z trvalé fronty (*outbox*)
+   a odesílá je zákaznickému API; teplota, vlhkost a osvětlení mají každá
+   vlastní zákaznický senzor (UUID). Hodnota mimo zákaznické meze jde navíc
+   na endpoint alertů. Při chybě se odeslání opakuje s rostoucí prodlevou
+   (2 s až 300 s), HTTP 429 pozastaví celou frontu podle `Retry-After`.
+   Fronta i data přežijí restart. Přihlášení používá JWT, které se při
+   HTTP 401 jednou obnoví.
+5. **Web.** Flask servíruje statickou stránku; JavaScript si každých 5 s
+   vyzvedne `/api/dashboard` a `/api/history` a vykreslí karty senzorů a
+   SVG grafy teplot za 24 hodin. Senzor bez měření staršího než 130 s se
+   označí jako neaktuální, hodnota mimo teplotní limit dostane upozornění.
+
+Zákazníkovi se posílá **pouze tým Blue** do tří existujících senzorů. Red,
+Green a testovací White se pouze sbírají, ukládají a zobrazují na webu.
+
+Webové teplotní limity: Blue/White 17,5–26,5 °C, Red 18–27 °C,
+Green 19–25,5 °C.
+
+## Struktura projektu
+
+| Složka / soubor | Obsah |
+| --- | --- |
+| `backend/__main__.py` | Start: konfigurace, databáze, MQTT, web |
+| `backend/config.py` | Načtení `.env` a JSON konfigurací |
+| `backend/validation.py` | Kontrola jedné MQTT zprávy |
+| `backend/store.py` | SQLite: ukládání, statistiky, exportní fronta |
+| `backend/integrations.py` | MQTT příjem a exportní vlákno |
+| `backend/aimtec.py` | Převod dat do formátu zákaznického API, alerty |
+| `backend/app.py` | HTTP adresy pro prohlížeč |
+| `frontend/` | `index.html`, `app.js`, `styles.css` – bez frameworku a buildu |
+| `config/sensors.json` | Týmy a jejich teplotní limity pro web |
+| `config/aimtec_sensors.json` | Zákaznická UUID senzorů Blue |
+| `tests/` | unittest testy a prohlížečová kontrola |
+| `deploy/` | Skripty pro VM (Docker, Caddy, systemd) |
+| `Dockerfile`, `compose.yaml` | Kontejnerová aplikace + Caddy (HTTPS) |
+| `start.sh` | Lokální spuštění |
+
+## Spuštění
 
 ```bash
-./start.sh --demo
+./start.sh --demo    # simulovaná data, vlastní databáze, nic neodesílá ven
+./start.sh           # skutečný sběr podle .env
 ```
 
-Demo má viditelné označení, používá vlastní databázi a neodesílá nic do MQTT
-ani k zákazníkovi. V běžném režimu se žádná ukázková data nepřidávají.
+Otevřete **http://localhost:8000**, ukončení Ctrl+C. Skript sám vytvoří
+Python venv a nainstaluje závislosti. Jiný port: `PORT=8001 ./start.sh`.
+Senzory publikují po 60 s, proto nová data nemusí přijít hned.
 
-## Co najdete v aplikaci
+## Konfigurace
 
-- **Přehled:** každý senzor, poslední platná teplota a přesný čas měření, stav
-  aktuální/neaktuální/čeká na data, teplotní upozornění, vlastní průměr za 24 h
-  a počet platných měření za 24 h i celkem. Vlhkost a osvětlení, pokud je senzor posílá.
-- **Historie:** graf a jednotlivá měření za 1 h, 6 h, 24 h nebo 7 dní, výběr
-  senzoru, stránkování a CSV. Odkaz z karty senzoru otevře rovnou jeho historii.
-- **Stav systému:** MQTT připojení, databáze, validace, exportní fronta a
-  rozbalovací podrobnosti připojení a provozních událostí.
+Vše je v `.env` (v repozitáři je jen `.env.example` se vzorovými hodnotami).
+`start.sh` soubor `.env` při prvním spuštění automaticky vytvoří. Proměnné
+prostředí mají před `.env` přednost. Hlavní položky:
 
-Zobrazení se obnovuje samo, standardně po **5 s**. Senzory publikují po **60 s**,
-proto po spuštění počkejte na další zprávu. Historie se vytváří průběžným sběrem;
-starší zprávy z brokeru se automaticky nedotáhnou. Uložená měření přetrvají restart.
+| Proměnná | Význam |
+| --- | --- |
+| `HOST`, `PORT` | Web na `127.0.0.1:8000` |
+| `DATABASE` | Cesta k SQLite, výchozí `data/observatory.sqlite3` |
+| `MQTT_HOST`, `MQTT_PORT` | Školní broker, port 1883 |
+| `MQTT_USERNAME`, `MQTT_PASSWORD` | Přihlášení k brokeru |
+| `MQTT_CLIENT_ID` | Jedinečné ID instalace |
+| `MQTT_TOPICS` | `ite26/blue,ite26/green,ite26/red,ite26/white` |
+| `OFFLINE_SECONDS`, `REFRESH_SECONDS` | 130 s / 5 s |
+| `SENSORS_FILE` | `config/sensors.json` |
+| `API_URL` | POST měření Aimtec; **prázdná hodnota export vypne** |
+| `API_AUTH_URL`, `API_USERNAME`, `API_PASSWORD` | Přihlášení pro JWT |
+| `API_SENSORS_URL`, `API_ALERTS_URL` | Registr senzorů a alerty |
+| `API_SENSOR_MAP_FILE` | `config/aimtec_sensors.json` |
+| `INGEST_TOKEN` | Volitelný autorizovaný HTTP příjem; prázdný = vypnuto |
 
-## Nastavení a splnění zadání
-
-V `.env` lze nastavit broker, přihlášení, limity a exportní API. Alarmový rozsah Blue
-**17,5–26,5 °C** odpovídá zákaznickému API a offline limit **130 s** veřejné
-specifikaci školního monitoru. Vstup odpovídá dodané technické specifikaci:
-`ite26/blue`, `ite26/red`, `ite26/green`, `ite26/white`; `team_name`, UTC čas
-se šesti místy mikrosekund a číselná `temperature`. Ostatní měřené položky jsou
-volitelné. Chybné zprávy se odmítnou, duplicity se nezapočítávají.
-
-Všechny požadavky **3.3 Webová vizualizace** jsou na kartě Přehled; historie
-je oddělená. Backend obsahuje validaci, trvalé ukládání, obnovení MQTT spojení
-po výpadku a trvalou frontu s opakováním zákaznického exportu.
-
-**Automatické odesílání do Aimtec je v lokálním `.env` zapnuté.**
-Do Aimtec se posílají **pouze měření vlastního senzoru Blue**: teplota a případná
-vlhkost/osvětlení, do původních tří zákaznických senzorů. Red, Green a testovací
-White se sbírají, ukládají a zobrazují pouze lokálně.
-Přiřazení UUID je v `config/aimtec_sensors.json`; běžný export žádné senzory
-nezakládá ani neupravuje. Simulovaná data se neposílají. Při překročení teplotních limitů odešle i zákaznický alert.
-Při výpadku zůstávají zprávy ve frontě. Čerstvá měření mají přednost před
-starší historií, která se postupně doposílá.
-Při nasazení na VM přeneste také `.env` přes SSH; hesla na GitHubu nejsou.
-Samotné stažení zdrojového kódu export na existující VM nezapne.
-Nastavení, mapování senzorů a ověření: [docs/API_SETUP.md](docs/API_SETUP.md).
-Hardware a MicroPython firmware nejsou součástí této webové aplikace.
-
-Školní monitor hodnotí posledních 24 hodin s časovou rezervou; jeho procento
-exportu není totožné s počítadlem úspěšných exportů v aplikaci.
-
-## Testování
+## Testy
 
 ```bash
 .venv/bin/python -m unittest discover -v
 ```
 
-Pro test rozhraní ve skutečném Chrome:
+Kontrola ve skutečném Chrome (vyžaduje vývojové závislosti):
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python tests/browser_smoke.py
 ```
 
-Kontrola skutečných MQTT zpráv bez publikování a zákaznického exportu:
+Testy používají dočasné databáze a simulované zákaznické API, nic neodesílají.
+
+## Nasazení na VM
 
 ```bash
-.venv/bin/python -m backend.check_mqtt --seconds 75
+bash deploy/package.sh        # na svém počítači – vytvoří archiv
+scp .deploy/observatory.tar.gz ondra@aether209.zcu.cz:~/observatory/
+# na VM:
+tar -xzf observatory.tar.gz && bash deploy/start-vm.sh
 ```
 
-Kontrola zákaznického přihlášení bez odesílání měření:
+Caddy obsluhuje porty 80/443, přesměruje HTTP na HTTPS a předává požadavky
+do aplikace v Docker síti. Databáze je v pojmenovaném Docker volume,
+`restart: unless-stopped` obnoví službu po restartu VM. Bez Dockeru lze
+použít `deploy/observatory.service` (systemd). Adresy pro školní monitor:
+web `https://aether209.zcu.cz/`, health `https://aether209.zcu.cz/health`
+(vrací HTTP 200 a JSON `{"status":"ok"}`).
 
-```bash
-.venv/bin/python -m backend.check_customer
-```
+## HTTP API
 
-## Soubory a další dokumentace
+| Adresa | Obsah |
+| --- | --- |
+| `GET /` | Webová stránka |
+| `GET /api/dashboard` | Senzory, statistiky za 24 h, limity, stav systému |
+| `GET /api/history?hours=24&sensor=blue` | Body grafu (průměr/min/max za 4 minuty) |
+| `GET /api/measurements?hours=24` | Jednotlivá měření |
+| `GET /api/export.csv?hours=24` | CSV export měření |
+| `GET /health` | `{"status":"ok"}` po kontrole databáze |
+| `POST /api/ingest` | Testovací vstup, `Authorization: Bearer <INGEST_TOKEN>` |
 
-- `frontend/` – HTML, CSS a JavaScript se třemi záložkami.
-- `backend/` – HTTP API, validace, SQLite, MQTT a exportní fronta.
-- `data/observatory.sqlite3` – skutečná data; `data/demo.sqlite3` – samostatné demo.
-- [Technický popis a konfigurace](docs/ARCHITEKTURA.md).
-- [Kontrola požadavků původního PDF a opravy](docs/KONTROLA_ZADANI.md).
-- [Podklady k odevzdání](docs/ODEVZDANI.md).
-- [Nasazení na Debian VM a zapnutí HTTPS](docs/DEBIAN_VM.md).
+## Poznámky
 
-Hesla, `.env`, databáze a virtuální prostředí nepatří do Gitu.
+- Hardware (ESP + DS18B20) a MicroPython firmware nejsou součástí tohoto
+  repozitáře; desku předvádí tým samostatně.
+- Hesla, `.env`, databáze a virtuální prostředí do Gitu nepatří
+  (viz `.gitignore`).

@@ -1,12 +1,13 @@
 """Check Aimtec login; optionally verify one temperature without draining the queue."""
 import argparse
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 from urllib.parse import quote, urljoin
 
 from .config import Config, load_env
 from .integrations import Exporter
 from .store import Store
+from .validation import iso_time
 
 
 def main():
@@ -15,7 +16,7 @@ def main():
     args = parser.parse_args()
     load_env()
     config = Config.from_env()
-    if config.demo or config.api_format != "aimtec" or not all((config.api_auth_url, config.api_username, config.api_password)):
+    if config.demo or not all((config.api_auth_url, config.api_username, config.api_password)):
         parser.error("Je nutné nastavit Aimtec přihlášení v .env; demo není povoleno.")
     if args.send_one and not config.api_url:
         parser.error("Export je vypnutý (API_URL je prázdné). Zapněte jej až po schválení přenosu skutečných měření.")
@@ -35,7 +36,7 @@ def main():
         print("Ve frontě není žádné měření pro ověření.")
         return
     uuid = exporter.aimtec.sensor_uuid(row["sensor_id"], "temperature")
-    stamp = datetime.fromtimestamp(row["measured_at"], timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    stamp = iso_time(row["measured_at"])
     # Only the one selected temperature is authorized by this verification mode.
     exporter.request(config.api_url, payload={"sensorUUID": uuid, "value": row["temperature"],
                                             "timestamp": stamp, "status": "OK"})

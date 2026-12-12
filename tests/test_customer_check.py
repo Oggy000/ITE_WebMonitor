@@ -17,7 +17,7 @@ from backend.store import Store
 class CustomerCheckTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.config = Config(database=str(Path(self.tmp.name) / "test.sqlite3"), api_format="aimtec",
+        self.config = Config(database=str(Path(self.tmp.name) / "test.sqlite3"), 
                              api_url="https://customer.example/api/measurements",
                              api_auth_url="https://customer.example/api/auth/login",
                              api_sensors_url="https://customer.example/api/sensors",
